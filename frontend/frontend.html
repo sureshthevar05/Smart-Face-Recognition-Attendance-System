@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Attendance Recognition</title>
+
+<style>
+body{
+    font-family: Arial, Helvetica, sans-serif;
+    background:#f4f4f4;
+    margin:0;
+    padding:40px;
+}
+
+.container{
+    max-width:900px;
+    margin:auto;
+    background:white;
+    padding:25px;
+    border-radius:10px;
+    box-shadow:0 0 15px rgba(0,0,0,.1);
+}
+
+h1{
+    margin-top:0;
+}
+
+input[type=file]{
+    width:100%;
+    padding:10px;
+    margin:15px 0;
+}
+
+button{
+    background:#1976d2;
+    color:white;
+    border:none;
+    padding:12px 25px;
+    cursor:pointer;
+    border-radius:5px;
+    font-size:16px;
+}
+
+button:hover{
+    background:#1565c0;
+}
+
+button:disabled{
+    background:gray;
+}
+
+#status{
+    margin-top:20px;
+    font-weight:bold;
+}
+
+table{
+    width:100%;
+    margin-top:20px;
+    border-collapse:collapse;
+}
+
+th,td{
+    border:1px solid #ddd;
+    padding:10px;
+    text-align:left;
+}
+
+th{
+    background:#1976d2;
+    color:white;
+}
+
+tr:nth-child(even){
+    background:#f7f7f7;
+}
+
+img{
+    max-width:100%;
+    max-height:350px;
+    margin-top:20px;
+    display:none;
+    border:1px solid #ddd;
+}
+
+#count{
+    margin-top:15px;
+    font-size:18px;
+    font-weight:bold;
+}
+</style>
+
+</head>
+<body>
+
+<div class="container">
+
+<h1>Attendance Recognition</h1>
+
+<input
+    type="file"
+    id="imageInput"
+    accept="image/*">
+
+<img id="preview">
+
+<br><br>
+
+<button id="uploadBtn">
+Upload Image
+</button>
+
+<div id="status"></div>
+
+<div id="count"></div>
+
+<table id="resultTable" style="display:none;">
+<thead>
+<tr>
+<th>#</th>
+<th>Person ID</th>
+<th>Name</th>
+<th>Similarity</th>
+</tr>
+</thead>
+
+<tbody></tbody>
+
+</table>
+
+</div>
+
+<script>
+
+const imageInput=document.getElementById("imageInput");
+const preview=document.getElementById("preview");
+const uploadBtn=document.getElementById("uploadBtn");
+
+imageInput.addEventListener("change",()=>{
+
+    const file=imageInput.files[0];
+
+    if(file){
+
+        preview.src=URL.createObjectURL(file);
+        preview.style.display="block";
+
+    }
+
+});
+
+uploadBtn.addEventListener("click",async()=>{
+
+    const file=imageInput.files[0];
+
+    if(!file){
+
+        alert("Please choose an image.");
+
+        return;
+
+    }
+
+    uploadBtn.disabled=true;
+
+    document.getElementById("status").innerHTML="Uploading...";
+    document.getElementById("count").innerHTML="";
+
+    document.querySelector("#resultTable tbody").innerHTML="";
+    document.getElementById("resultTable").style.display="none";
+
+    const formData=new FormData();
+    formData.append("image",file);
+
+    try{
+
+        const response=await fetch("http://127.0.0.1:8000/api/attendance/",{
+
+            method:"POST",
+            body:formData
+
+        });
+
+        if(!response.ok){
+
+            throw new Error(
+                "HTTP "+response.status+" "+response.statusText
+            );
+
+        }
+
+        const data=await response.json();
+
+        console.log(data);
+
+        const students=data.present || [];
+
+        const tbody=document.querySelector("#resultTable tbody");
+
+        students.forEach((student,index)=>{
+
+            const row=`
+            <tr>
+                <td>${index+1}</td>
+                <td>${student.person_id}</td>
+                <td>${student.display_name}</td>
+                <td>${(student.similarity*100).toFixed(2)}%</td>
+            </tr>
+            `;
+
+            tbody.innerHTML+=row;
+
+        });
+
+        document.getElementById("status").innerHTML="Attendance processed successfully.";
+
+        document.getElementById("count").innerHTML=
+            "Students Present: <b>"+students.length+"</b>";
+
+        document.getElementById("resultTable").style.display="table";
+
+    }
+    catch(err){
+
+        console.error(err);
+
+        document.getElementById("status").innerHTML=
+        "<span style='color:red'>"+err+"</span>";
+
+    }
+
+    uploadBtn.disabled=false;
+
+});
+
+</script>
+
+</body>
+</html>
