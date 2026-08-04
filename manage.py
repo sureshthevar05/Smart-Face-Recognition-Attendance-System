@@ -1,5 +1,7 @@
 #!/usr/bin/env python
 """Django's command-line utility for administrative tasks."""
+
+# python -m http.server 5500 
 import os
 import sys
 
