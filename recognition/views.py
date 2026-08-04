@@ -1,6 +1,7 @@
 from django.shortcuts import render, redirect
 from .forms import FaceUploadForm
 from .models import FaceEmbeddingQueue, Student, FaceEmbedding, Attendance
+
 # DRF imports
 from rest_framework.decorators import api_view, parser_classes
 from rest_framework.parsers import MultiPartParser, FormParser
@@ -9,6 +10,11 @@ from rest_framework import status
 
 import json
 from django.utils import timezone
+
+import os
+import uuid
+import cv2
+from urllib.parse import urljoin
 
 
 def upload_face(request):
@@ -78,7 +84,7 @@ def api_enrollments(request):
         return Response({'error': 'Maximum 5 images allowed'}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
-        from .ai_wrapper import ImageProcessor, Detector, Embedder, load_image_from_upload
+        from .ai_wrapper import ImageProcessor, Detector, Embedder, load_image_from_upload,extract_bbox, draw_detection
     except Exception as ex:
         return Response({'error': 'failed to initialize ai_engine', 'detail': str(ex)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
@@ -146,7 +152,7 @@ def api_attendance(request):
 
     # Build gallery from stored embeddings: average embeddings per student
     try:
-        from .ai_wrapper import ImageProcessor, Detector, Embedder, PersonProfile, EmbeddingVector, load_image_from_upload
+        from .ai_wrapper import ImageProcessor, Detector, Embedder, PersonProfile, EmbeddingVector, load_image_from_upload,extract_bbox, draw_detection
     except Exception as ex:
         return Response({'error': 'failed to initialize ai_engine', 'detail': str(ex)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
@@ -175,9 +181,12 @@ def api_attendance(request):
 
     detector = Detector()
     embedder = Embedder()
-
+    
     try:
         image_array = load_image_from_upload(image_file)
+
+        annotated_image = image_array.copy()
+
         image = ImageProcessor.load(image_array)
         detections, backend_faces = detector.detect(image)
         sdk_embeddings = embedder.embed(detections, backend_faces)
@@ -253,6 +262,29 @@ def api_attendance(request):
                 best_score = score
                 best_student = student_obj
 
+        try:
+            bbox = extract_bbox(det)
+        except Exception:
+            bbox = None
+
+        matched = (
+            best_student is not None
+            and best_score >= threshold
+        )
+
+        if matched:
+            label = f"{best_student.full_name} {best_score:.2f}"
+        else:
+            label = f"Unknown {best_score:.2f}"
+
+        if bbox is not None:
+            draw_detection(
+                annotated_image,
+                bbox,
+                label,
+                matched
+            )
+
         if debug_mode and diagnostics is not None:
             diagnostics['num_detections'] += 1
             face_diag = {'vector_len': int(getattr(q, 'shape', (0,))[0]), 'best_score': float(best_score), 'best_student_id': str(best_student.student_id) if best_student is not None else None, 'matched': (best_student is not None and best_score >= threshold)}
@@ -316,8 +348,41 @@ def api_attendance(request):
             'display_name': match['display_name'],
             'similarity': best_overall_score,
         })
+    
 
-    resp = {'present': present}
+    from django.conf import settings
+
+    output_dir = os.path.join(
+        settings.MEDIA_ROOT,
+        "attendance_results"
+    )
+
+    os.makedirs(output_dir, exist_ok=True)
+
+    filename = f"{uuid.uuid4().hex}.jpg"
+
+    filepath = os.path.join(
+        output_dir,
+        filename
+    )
+
+    # Convert RGB -> BGR because OpenCV expects BGR
+    cv2.imwrite(
+        filepath,
+        cv2.cvtColor(
+            annotated_image,
+            cv2.COLOR_RGB2BGR
+        )
+    )
+
+    image_url = request.build_absolute_uri(
+    f"{settings.MEDIA_URL}attendance_results/{filename}"
+
+    )
+    resp = {
+    "present": present,
+    "annotated_image": image_url,
+    }
     if debug_mode and diagnostics is not None:
         resp['diagnostics'] = diagnostics
         resp['threshold'] = threshold

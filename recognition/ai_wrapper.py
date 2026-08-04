@@ -8,6 +8,7 @@ import importlib
 import io
 import os
 import sys
+import cv2
 from pathlib import Path
 from dataclasses import dataclass
 
@@ -154,5 +155,82 @@ class Matcher:
                 results.append((profile, similarity))
         return results
 
+def extract_bbox(detection):
+    """
+    Extract (x1, y1, x2, y2) from SDK detection.
+    Works with multiple SDK versions.
+    """
 
-__all__ = ["ImageProcessor", "Detector", "Embedder", "Matcher", "PersonProfile", "EmbeddingVector", "load_image_from_upload"]
+    if hasattr(detection, "bounding_box"):
+        bb = detection.bounding_box
+        return (
+            int(bb.x1),
+            int(bb.y1),
+            int(bb.x2),
+            int(bb.y2),
+        )
+
+    for attr in ("bbox", "box"):
+        if hasattr(detection, attr):
+            box = np.asarray(getattr(detection, attr)).flatten()
+
+            if len(box) >= 4:
+                x1, y1, x2, y2 = box[:4]
+                return (
+                    int(x1),
+                    int(y1),
+                    int(x2),
+                    int(y2),
+                )
+
+    if all(hasattr(detection, a) for a in ("x1", "y1", "x2", "y2")):
+        return (
+            int(detection.x1),
+            int(detection.y1),
+            int(detection.x2),
+            int(detection.y2),
+        )
+
+    raise ValueError("Bounding box not found.")
+
+def draw_detection(image, bbox, label, matched=True):
+    """
+    Draw bounding box and label.
+    """
+
+    x1, y1, x2, y2 = bbox
+
+    color = (0, 255, 0) if matched else (255, 0, 0)
+
+    cv2.rectangle(
+        image,
+        (x1, y1),
+        (x2, y2),
+        color,
+        2
+    )
+
+    cv2.putText(
+        image,
+        label,
+        (x1, max(20, y1 - 8)),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.6,
+        color,
+        2
+    )
+
+    return image
+
+
+__all__ = [
+    "ImageProcessor",
+    "Detector",
+    "Embedder",
+    "Matcher",
+    "PersonProfile",
+    "EmbeddingVector",
+    "load_image_from_upload",
+    "extract_bbox",
+    "draw_detection",
+]

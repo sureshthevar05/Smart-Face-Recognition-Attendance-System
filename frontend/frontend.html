@@ -48,10 +48,17 @@ button:hover{
 
 button:disabled{
     background:gray;
+    cursor:not-allowed;
 }
 
 #status{
     margin-top:20px;
+    font-weight:bold;
+}
+
+#count{
+    margin-top:15px;
+    font-size:18px;
     font-weight:bold;
 }
 
@@ -76,18 +83,19 @@ tr:nth-child(even){
     background:#f7f7f7;
 }
 
-img{
-    max-width:100%;
-    max-height:350px;
+#preview,
+#annotatedImage{
+    width:100%;
+    max-height:450px;
+    object-fit:contain;
     margin-top:20px;
     display:none;
     border:1px solid #ddd;
+    border-radius:5px;
 }
 
-#count{
-    margin-top:15px;
-    font-size:18px;
-    font-weight:bold;
+h3{
+    margin-top:30px;
 }
 </style>
 
@@ -103,6 +111,7 @@ img{
     id="imageInput"
     accept="image/*">
 
+<h3>Selected Image</h3>
 <img id="preview">
 
 <br><br>
@@ -113,15 +122,26 @@ Upload Image
 
 <div id="status"></div>
 
+<!-- Annotated Image First -->
+<h3 id="annotatedTitle" style="display:none;">
+    Annotated Attendance Image
+</h3>
+
+<img id="annotatedImage">
+
+
 <div id="count"></div>
 
+
+<!-- Attendance Table Below Image -->
 <table id="resultTable" style="display:none;">
+
 <thead>
 <tr>
-<th>#</th>
-<th>Person ID</th>
-<th>Name</th>
-<th>Similarity</th>
+    <th>#</th>
+    <th>Person ID</th>
+    <th>Name</th>
+    <th>Similarity</th>
 </tr>
 </thead>
 
@@ -133,9 +153,12 @@ Upload Image
 
 <script>
 
-const imageInput=document.getElementById("imageInput");
-const preview=document.getElementById("preview");
-const uploadBtn=document.getElementById("uploadBtn");
+const imageInput = document.getElementById("imageInput");
+const preview = document.getElementById("preview");
+const uploadBtn = document.getElementById("uploadBtn");
+
+const annotatedImage = document.getElementById("annotatedImage");
+const annotatedTitle = document.getElementById("annotatedTitle");
 
 imageInput.addEventListener("change",()=>{
 
@@ -157,7 +180,6 @@ uploadBtn.addEventListener("click",async()=>{
     if(!file){
 
         alert("Please choose an image.");
-
         return;
 
     }
@@ -170,23 +192,23 @@ uploadBtn.addEventListener("click",async()=>{
     document.querySelector("#resultTable tbody").innerHTML="";
     document.getElementById("resultTable").style.display="none";
 
+    annotatedImage.style.display="none";
+    annotatedTitle.style.display="none";
+    annotatedImage.src="";
+
     const formData=new FormData();
     formData.append("image",file);
 
     try{
 
         const response=await fetch("http://127.0.0.1:8000/api/attendance/",{
-
             method:"POST",
             body:formData
-
         });
 
         if(!response.ok){
 
-            throw new Error(
-                "HTTP "+response.status+" "+response.statusText
-            );
+            throw new Error("HTTP "+response.status+" "+response.statusText);
 
         }
 
@@ -200,7 +222,7 @@ uploadBtn.addEventListener("click",async()=>{
 
         students.forEach((student,index)=>{
 
-            const row=`
+            tbody.innerHTML += `
             <tr>
                 <td>${index+1}</td>
                 <td>${student.person_id}</td>
@@ -209,16 +231,31 @@ uploadBtn.addEventListener("click",async()=>{
             </tr>
             `;
 
-            tbody.innerHTML+=row;
-
         });
 
-        document.getElementById("status").innerHTML="Attendance processed successfully.";
+        document.getElementById("status").innerHTML=
+            "<span style='color:green;'>Attendance processed successfully.</span>";
 
         document.getElementById("count").innerHTML=
             "Students Present: <b>"+students.length+"</b>";
 
         document.getElementById("resultTable").style.display="table";
+
+        // Show annotated image returned by API
+        if(data.annotated_image){
+
+            annotatedImage.src = data.annotated_image;
+
+            annotatedImage.onload = () => {
+                annotatedTitle.style.display="block";
+                annotatedImage.style.display="block";
+            };
+
+            annotatedImage.onerror = () => {
+                console.error("Failed to load annotated image.");
+            };
+
+        }
 
     }
     catch(err){
@@ -226,7 +263,7 @@ uploadBtn.addEventListener("click",async()=>{
         console.error(err);
 
         document.getElementById("status").innerHTML=
-        "<span style='color:red'>"+err+"</span>";
+        "<span style='color:red;'>"+err.message+"</span>";
 
     }
 
