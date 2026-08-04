@@ -1,277 +1,598 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
+
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Attendance Recognition</title>
+
+<title>AI Attendance Recognition</title>
 
 <style>
+
 body{
     font-family: Arial, Helvetica, sans-serif;
-    background:#f4f4f4;
+    background:#eef2f7;
     margin:0;
-    padding:40px;
+    padding:30px;
 }
+
 
 .container{
-    max-width:900px;
+
+    max-width:1000px;
     margin:auto;
     background:white;
-    padding:25px;
-    border-radius:10px;
-    box-shadow:0 0 15px rgba(0,0,0,.1);
+    padding:30px;
+    border-radius:15px;
+    box-shadow:0 5px 20px rgba(0,0,0,.15);
+
 }
+
 
 h1{
-    margin-top:0;
+
+    color:#1976d2;
+
 }
+
 
 input[type=file]{
+
     width:100%;
-    padding:10px;
-    margin:15px 0;
+    padding:12px;
+    border:1px solid #ccc;
+    border-radius:8px;
+
 }
 
+
 button{
+
+    margin-top:20px;
     background:#1976d2;
     color:white;
     border:none;
-    padding:12px 25px;
+    padding:12px 30px;
+    border-radius:8px;
     cursor:pointer;
-    border-radius:5px;
     font-size:16px;
+
 }
+
 
 button:hover{
-    background:#1565c0;
+
+    background:#125aa0;
+
 }
+
 
 button:disabled{
+
     background:gray;
-    cursor:not-allowed;
+
 }
+
+
 
 #status{
+
     margin-top:20px;
     font-weight:bold;
+
 }
 
-#count{
-    margin-top:15px;
-    font-size:18px;
-    font-weight:bold;
+
+#fileCount{
+
+    margin-top:10px;
+    color:#555;
+    font-size:14px;
+
 }
+
+
+
+.images{
+
+    display:flex;
+    flex-wrap:wrap;
+    gap:15px;
+    margin-top:20px;
+
+}
+
+
+
+.images img{
+
+    width:220px;
+    height:160px;
+    object-fit:contain;
+    border:1px solid #ddd;
+    border-radius:8px;
+    background:#fafafa;
+
+}
+
+
+
+h2{
+
+    margin-top:30px;
+
+}
+
+
 
 table{
+
     width:100%;
-    margin-top:20px;
     border-collapse:collapse;
+    margin-top:20px;
+
 }
 
-th,td{
-    border:1px solid #ddd;
-    padding:10px;
-    text-align:left;
-}
 
 th{
+
     background:#1976d2;
     color:white;
+
 }
+
+
+td,th{
+
+    padding:12px;
+    border:1px solid #ddd;
+    text-align:left;
+
+}
+
 
 tr:nth-child(even){
+
     background:#f7f7f7;
+
 }
 
-#preview,
-#annotatedImage{
-    width:100%;
-    max-height:450px;
-    object-fit:contain;
-    margin-top:20px;
+
+.hidden{
+
     display:none;
-    border:1px solid #ddd;
-    border-radius:5px;
+
 }
 
-h3{
-    margin-top:30px;
-}
+
 </style>
 
 </head>
+
+
 <body>
+
 
 <div class="container">
 
-<h1>Attendance Recognition</h1>
 
-<input
-    type="file"
-    id="imageInput"
-    accept="image/*">
+<h1>
+AI Face Recognition Attendance
+</h1>
 
-<h3>Selected Image</h3>
-<img id="preview">
 
-<br><br>
+<input 
+type="file"
+id="imageInput"
+accept="image/*"
+multiple>
+
+<div id="fileCount"></div>
+
+
+
+<h2>
+Selected Images
+</h2>
+
+
+<div class="images" id="previewContainer"></div>
+
+
 
 <button id="uploadBtn">
-Upload Image
+Process Attendance
 </button>
+
 
 <div id="status"></div>
 
-<!-- Annotated Image First -->
-<h3 id="annotatedTitle" style="display:none;">
-    Annotated Attendance Image
-</h3>
 
-<img id="annotatedImage">
+
+<h2 id="resultTitle" class="hidden">
+Annotated Images
+</h2>
+
+
+<div class="images" id="annotatedContainer"></div>
+
+
+
+<h2 id="studentTitle" class="hidden">
+Students Present
+</h2>
 
 
 <div id="count"></div>
 
 
-<!-- Attendance Table Below Image -->
-<table id="resultTable" style="display:none;">
+<table id="resultTable" class="hidden">
+
 
 <thead>
+
 <tr>
-    <th>#</th>
-    <th>Person ID</th>
-    <th>Name</th>
-    <th>Similarity</th>
+
+<th>#</th>
+<th>ID</th>
+<th>Name</th>
+<th>Similarity</th>
+
 </tr>
+
 </thead>
 
-<tbody></tbody>
+
+<tbody>
+
+</tbody>
+
 
 </table>
 
+
 </div>
+
+
+
 
 <script>
 
-const imageInput = document.getElementById("imageInput");
-const preview = document.getElementById("preview");
-const uploadBtn = document.getElementById("uploadBtn");
 
-const annotatedImage = document.getElementById("annotatedImage");
-const annotatedTitle = document.getElementById("annotatedTitle");
+const imageInput =
+document.getElementById("imageInput");
 
-imageInput.addEventListener("change",()=>{
 
-    const file=imageInput.files[0];
+const previewContainer =
+document.getElementById("previewContainer");
 
-    if(file){
 
-        preview.src=URL.createObjectURL(file);
-        preview.style.display="block";
+const annotatedContainer =
+document.getElementById("annotatedContainer");
 
-    }
+
+const uploadBtn =
+document.getElementById("uploadBtn");
+
+
+const fileCountDiv =
+document.getElementById("fileCount");
+
+
+
+let selectedFiles=[];
+
+
+
+imageInput.addEventListener(
+"change",
+()=>{
+
+
+    selectedFiles=
+    Array.from(imageInput.files);
+
+
+    previewContainer.innerHTML="";
+
+
+    selectedFiles.forEach(file=>{
+
+
+        let img=document.createElement("img");
+
+        img.src=
+        URL.createObjectURL(file);
+
+        img.title = file.name;
+
+
+        previewContainer.appendChild(img);
+
+
+    });
+
+
+    fileCountDiv.innerHTML =
+    selectedFiles.length
+    ? `${selectedFiles.length} image(s) selected: ${selectedFiles.map(f=>f.name).join(", ")}`
+    : "";
+
+
 
 });
 
-uploadBtn.addEventListener("click",async()=>{
 
-    const file=imageInput.files[0];
 
-    if(!file){
 
-        alert("Please choose an image.");
-        return;
 
-    }
+uploadBtn.addEventListener(
+"click",
+async()=>{
 
-    uploadBtn.disabled=true;
 
-    document.getElementById("status").innerHTML="Uploading...";
-    document.getElementById("count").innerHTML="";
+if(selectedFiles.length===0){
 
-    document.querySelector("#resultTable tbody").innerHTML="";
-    document.getElementById("resultTable").style.display="none";
+    alert("Select images first");
+    return;
 
-    annotatedImage.style.display="none";
-    annotatedTitle.style.display="none";
-    annotatedImage.src="";
+}
 
-    const formData=new FormData();
-    formData.append("image",file);
+
+if(selectedFiles.length>5){
+
+    alert("Maximum 5 images allowed");
+    return;
+
+}
+
+
+
+uploadBtn.disabled=true;
+
+
+document.getElementById("status").innerHTML=
+"Processing images...";
+
+
+
+annotatedContainer.innerHTML="";
+
+previewContainer.style.opacity="0.5";
+
+
+
+document.querySelector("#resultTable tbody").innerHTML="";
+
+
+
+const formData=new FormData();
+
+
+
+selectedFiles.forEach(file=>{
+
+    formData.append(
+        "images",
+        file
+    );
+
+});
+
+
+// Debug: confirm every selected file made it into the request
+console.log("Files being sent:");
+for (const pair of formData.entries()) {
+    console.log(" -", pair[0], "=", pair[1].name, `(${pair[1].size} bytes)`);
+}
+
+
+
+
+
+try{
+
+
+const response=await fetch(
+"http://127.0.0.1:8000/api/attendance/",
+{
+
+method:"POST",
+
+body:formData
+
+}
+
+);
+
+
+
+if(!response.ok){
+
+    let errMsg = "HTTP " + response.status;
 
     try{
 
-        const response=await fetch("http://127.0.0.1:8000/api/attendance/",{
-            method:"POST",
-            body:formData
-        });
+        const errData = await response.json();
 
-        if(!response.ok){
-
-            throw new Error("HTTP "+response.status+" "+response.statusText);
-
+        if(errData.error){
+            errMsg = errData.error;
         }
 
-        const data=await response.json();
-
-        console.log(data);
-
-        const students=data.present || [];
-
-        const tbody=document.querySelector("#resultTable tbody");
-
-        students.forEach((student,index)=>{
-
-            tbody.innerHTML += `
-            <tr>
-                <td>${index+1}</td>
-                <td>${student.person_id}</td>
-                <td>${student.display_name}</td>
-                <td>${(student.similarity*100).toFixed(2)}%</td>
-            </tr>
-            `;
-
-        });
-
-        document.getElementById("status").innerHTML=
-            "<span style='color:green;'>Attendance processed successfully.</span>";
-
-        document.getElementById("count").innerHTML=
-            "Students Present: <b>"+students.length+"</b>";
-
-        document.getElementById("resultTable").style.display="table";
-
-        // Show annotated image returned by API
-        if(data.annotated_image){
-
-            annotatedImage.src = data.annotated_image;
-
-            annotatedImage.onload = () => {
-                annotatedTitle.style.display="block";
-                annotatedImage.style.display="block";
-            };
-
-            annotatedImage.onerror = () => {
-                console.error("Failed to load annotated image.");
-            };
-
+        if(errData.detail){
+            errMsg += " — " + errData.detail;
         }
 
-    }
-    catch(err){
+    }catch(parseErr){
 
-        console.error(err);
-
-        document.getElementById("status").innerHTML=
-        "<span style='color:red;'>"+err.message+"</span>";
+        // response wasn't JSON, fall back to status text
+        errMsg += " " + response.statusText;
 
     }
 
-    uploadBtn.disabled=false;
+    throw new Error(errMsg);
+
+}
+
+
+
+const data=
+await response.json();
+
+
+
+console.log("Response data:", data);
+
+
+
+
+
+// -------------------------
+// Annotated Images
+// -------------------------
+
+
+if(data.annotated_images && data.annotated_images.length){
+
+
+document.getElementById(
+"resultTitle"
+).classList.remove("hidden");
+
+
+
+data.annotated_images.forEach(url=>{
+
+
+let img=document.createElement("img");
+
+
+img.src=url;
+
+
+annotatedContainer.appendChild(img);
+
+
 
 });
 
+
+
+}
+
+
+
+
+// -------------------------
+// Students table
+// -------------------------
+
+
+const students=
+data.present || [];
+
+
+
+document.getElementById(
+"count"
+).innerHTML=
+"Students Present : <b>"
++students.length+
+"</b>";
+
+
+
+document.getElementById(
+"studentTitle"
+).classList.remove("hidden");
+
+
+
+const tbody=
+document.querySelector(
+"#resultTable tbody"
+);
+
+
+
+students.forEach(
+(student,index)=>{
+
+
+tbody.innerHTML +=
+`
+
+<tr>
+
+<td>${index+1}</td>
+
+<td>${student.person_id}</td>
+
+<td>${student.display_name}</td>
+
+<td>
+${(student.similarity*100).toFixed(2)}%
+</td>
+
+
+</tr>
+
+`;
+
+
+
+});
+
+
+
+document.getElementById(
+"resultTable"
+).classList.remove("hidden");
+
+
+
+
+document.getElementById(
+"status"
+).innerHTML=
+"<span style='color:green'>Attendance completed</span>";
+
+
+
+}
+
+catch(error){
+
+
+console.error(error);
+
+
+document.getElementById(
+"status"
+).innerHTML=
+"<span style='color:red'>"
++error.message+
+"</span>";
+
+
+
+}
+
+
+
+uploadBtn.disabled=false;
+
+previewContainer.style.opacity="1";
+
+
+});
+
+
+
 </script>
 
+
 </body>
+
 </html>
