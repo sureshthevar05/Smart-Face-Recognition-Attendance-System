@@ -81,6 +81,8 @@ cd libs
 Downloads the proprietary SDK required by the backend.
 
 ```bash
+mkdir libs
+
 git clone https://github.com/sureshthevar05/Face-Recognition-SDK
 ```
 
