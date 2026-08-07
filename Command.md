@@ -158,7 +158,7 @@ cd .\frontend\
 
 ### 16. Start the frontend HTTP server
 
-Serves the frontend locally on **[http://127.0.0.1:5500](http://127.0.0.1:5500)**.
+Serves the frontend locally on **[http://localhost:5500/frontend.html](http://localhost:5500/frontend.html)**.
 
 ```bash
 python -m http.server 5500
