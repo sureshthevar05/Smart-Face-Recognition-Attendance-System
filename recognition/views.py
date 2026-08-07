@@ -92,7 +92,7 @@ def api_enrollments(request):
             image = ImageProcessor.load(image_array)
             detections, backend_faces = detector.detect(image)
             sdk_embeddings = embedder.embed(detections, backend_faces)
-
+            # to validate the the embeeding
             for sdk_emb in sdk_embeddings:
                 emb_vec = sdk_emb.embedding.values
                 try:

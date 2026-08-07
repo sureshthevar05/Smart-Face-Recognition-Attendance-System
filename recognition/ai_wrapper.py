@@ -66,7 +66,15 @@ print("Matcher:", SdkMatcher)
 # Helpers
 # ---------------------------------------------------------------------------
 def load_image_from_upload(uploaded_file):
-    """Convert an uploaded Django file into an RGB numpy array."""
+    """What it does:
+    This function takes an uploaded image file, checks that it's valid, opens it, 
+    and converts it into a standard RGB NumPy array that Python can easily process.
+
+    Why it's used:
+    Different uploaded images can have different formats (grayscale, RGBA, CMYK,
+    etc.), so converting them to an RGB NumPy array gives a consistent 
+    format that image-processing and AI libraries can work with."""
+
     if uploaded_file is None:
         raise ValueError("uploaded_file is required")
 
