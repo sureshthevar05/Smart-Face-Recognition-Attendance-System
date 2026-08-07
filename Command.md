@@ -145,4 +145,21 @@ Once the server starts, open the following URL in your browser:
 ```
 http://127.0.0.1:8000
 ```
+---
+### 15. Open a new terminal and navigate to the frontend folder
 
+Keep the Django backend running in the first terminal. Open a **new terminal** and move to the `frontend` directory.
+
+```bash
+cd .\frontend\
+```
+
+---
+
+### 16. Start the frontend HTTP server
+
+Serves the frontend locally on **[http://127.0.0.1:5500](http://127.0.0.1:5500)**.
+
+```bash
+python -m http.server 5500
+```
