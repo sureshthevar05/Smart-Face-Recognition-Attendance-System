@@ -131,36 +131,56 @@ def api_attendance(request):
     debug_mode = str(request.data.get('debug', '')).lower() in ('1', 'true', 'yes')
     diagnostics = {'num_detections': 0, 'faces': []} if debug_mode else None
 
+    department = request.data.get('department')
+    year = request.data.get('year')
+    section = request.data.get('section')
+
+    if not department or not year or not section:
+        return Response(
+            {
+                'error': 'department, year and section are required'
+            },
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
     try:
         from .ai_wrapper import ImageProcessor, Detector, Embedder, load_image_from_upload, extract_bbox, draw_detection
     except Exception as ex:
         return Response({'error': 'failed to initialize ai_engine', 'detail': str(ex)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    students = Student.objects.all()
-
+    
+    embeddings = FaceEmbedding.objects.select_related('student').filter(
+        student__department=department,
+        student__year=year,
+        student__section=section,
+    )
     # Build gallery for matching: list of (student_obj, mean_vector) — must exist
     # BEFORE we start processing images, since the detection loop uses it.
     numpy_gallery = []
-    for s in students:
-        embs = FaceEmbedding.objects.filter(student=s)
-        if not embs.exists():
-            continue
-        vectors = []
-        for e in embs:
-            try:
-                vec = np.array(json.loads(e.embedding_vector), dtype=float)
-                vectors.append(vec)
-            except Exception:
-                continue
-        if not vectors:
-            continue
-        # ensure all vectors same length for this student
-        lengths = {v.shape[0] for v in vectors}
-        if len(lengths) != 1:
-            # skip student if stored embeddings have inconsistent sizes
-            continue
-        numpy_gallery.append((s, vectors[0]))
+    
 
+    for e in embeddings:
+        try:
+            vec = np.asarray(
+                json.loads(e.embedding_vector),
+                dtype=np.float32
+            )
+
+            if vec.ndim != 1:
+                vec = vec.flatten()
+
+            norm = np.linalg.norm(vec)
+
+            if norm == 0:
+                continue
+
+            vec = vec / norm
+
+            numpy_gallery.append((e.student, vec))
+
+        except Exception:
+            continue
+    
     if not numpy_gallery:
         return Response({'error': 'no enrolled embeddings available'}, status=status.HTTP_400_BAD_REQUEST)
 
