@@ -159,11 +159,7 @@ def api_attendance(request):
         if len(lengths) != 1:
             # skip student if stored embeddings have inconsistent sizes
             continue
-        mean_vec = np.mean(np.stack(vectors), axis=0)
-        norm = np.linalg.norm(mean_vec)
-        if norm > 0:
-            mean_vec = mean_vec / norm
-        numpy_gallery.append((s, mean_vec))
+        numpy_gallery.append((s, vectors[0]))
 
     if not numpy_gallery:
         return Response({'error': 'no enrolled embeddings available'}, status=status.HTTP_400_BAD_REQUEST)
