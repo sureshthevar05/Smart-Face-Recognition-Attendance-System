@@ -42,7 +42,7 @@ try:
     )
 except Exception as exc:
     raise SDKNotAvailableError(
-        f"Failed to import ai_engine from {sdk_root}. "
+        f"Failed to import ai_engine  "
         "The SDK exists on disk but could not be imported — check for missing "
         "dependencies or a broken SDK version."
     ) from exc
