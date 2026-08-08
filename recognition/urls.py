@@ -1,12 +1,7 @@
 from django.urls import path
-from .views import upload_face, api_enrollments, api_attendance
+from .views import  api_enrollments, api_attendance
 
 urlpatterns = [
-    path(
-        "upload/",
-        upload_face,
-        name="upload"
-    ),
     path(
         "api/enrollments/",
         api_enrollments,

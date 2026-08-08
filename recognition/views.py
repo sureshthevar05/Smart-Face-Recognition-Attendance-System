@@ -1,5 +1,4 @@
 from django.shortcuts import render, redirect
-from .forms import FaceUploadForm
 from .models import FaceEmbeddingQueue, Student, FaceEmbedding, Attendance
 
 # DRF imports
@@ -18,39 +17,6 @@ import cv2
 import numpy as np
 
 
-def upload_face(request):
-
-    if request.method == "POST":
-
-        form = FaceUploadForm(request.POST, request.FILES)
-
-        if form.is_valid():
-
-            student = form.cleaned_data["student"]
-
-            for i in range(1, 6):
-
-                image = form.cleaned_data.get(f"image{i}")
-
-                if image:
-
-                    FaceEmbeddingQueue.objects.create(
-                        student=student,
-                        image=image
-                    )
-
-            return redirect("success")
-
-    else:
-        form = FaceUploadForm()
-
-    return render(
-        request,
-        "upload.html",
-        {
-            "form": form
-        }
-    )
 
 
 @api_view(['POST'])

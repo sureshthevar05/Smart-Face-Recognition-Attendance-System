@@ -1,36 +1,42 @@
-"""Strict wrapper for the Face-Recognition SDK (ai_engine).
+"""
+Strict adapter for the Face Recognition SDK (ai_engine).
 
-This module re-exports SDK-facing types from the ai_engine package.
+This module provides a stable interface between the Django application
+and the third-party/friend-owned ai_engine SDK.
 
-IMPORTANT: There is NO fallback logic here. If the SDK fails to import,
-or any SDK call fails, this module raises a clear exception instead of
-returning fake/placeholder data. This is intentional: a silent fallback
-that hallucinates fake face detections or fake embeddings is far more
-dangerous than a visible error, since it can produce false "matches"
-that look legitimate.
+There is intentionally NO fallback behavior. If the SDK cannot be
+imported or an SDK operation fails, an explicit exception is raised.
+
+This is important for face recognition: the system must never silently
+produce fake detections, embeddings, or matches.
 """
 
 import io
-
+import logging
 from dataclasses import dataclass
 
 import cv2
 import numpy as np
 from PIL import Image as PILImage
 
+logger = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Exceptions
+# ---------------------------------------------------------------------------
 
 class SDKNotAvailableError(RuntimeError):
-    """Raised when the Face-Recognition SDK could not be loaded."""
+    """Raised when the Face Recognition SDK cannot be imported."""
 
 
 class SDKProcessingError(RuntimeError):
-    """Raised when a call into the SDK fails during detection/embedding/matching."""
+    """Raised when an operation performed by the SDK fails."""
 
 
 # ---------------------------------------------------------------------------
-# SDK import — no try/except swallowing. If this fails, the app should fail.
+# SDK import
 # ---------------------------------------------------------------------------
-
 
 try:
     from ai_engine import (
@@ -42,51 +48,16 @@ try:
     )
 except Exception as exc:
     raise SDKNotAvailableError(
-        "Failed to import ai_engine  "
-        "The SDK exists on disk but could not be imported — check for missing "
-        "dependencies or a broken SDK version."
+        "Failed to import the ai_engine Face Recognition SDK. "
+        "Make sure the SDK is installed and its dependencies are available."
     ) from exc
 
-print("✅ Face Recognition SDK loaded successfully")
-print("Detector:", SdkDetector)
-print("Embedder:", SdkEmbedder)
-print("Matcher:", SdkMatcher)
+logger.info("Face Recognition SDK loaded successfully")
 
 
 # ---------------------------------------------------------------------------
-# Helpers
+# Application-level data structures
 # ---------------------------------------------------------------------------
-def load_image_from_upload(uploaded_file):
-    """What it does:
-    This function takes an uploaded image file, checks that it's valid, opens it, 
-    and converts it into a standard RGB NumPy array that Python can easily process.
-
-    Why it's used:
-    Different uploaded images can have different formats (grayscale, RGBA, CMYK,
-    etc.), so converting them to an RGB NumPy array gives a consistent 
-    format that image-processing and AI libraries can work with."""
-
-    if uploaded_file is None:
-        raise ValueError("uploaded_file is required")
-
-    if not hasattr(uploaded_file, "read"):
-        raise TypeError(f"unsupported upload type: {type(uploaded_file).__name__}")
-
-    uploaded_file.seek(0)
-    image_bytes = uploaded_file.read()
-    uploaded_file.seek(0)
-
-    if not image_bytes:
-        raise ValueError("uploaded file is empty")
-
-    try:
-        pil_image = PILImage.open(io.BytesIO(image_bytes))
-        pil_image.load()
-        rgb_image = pil_image.convert("RGB")
-        return np.array(rgb_image, dtype=np.uint8)
-    except Exception as exc:
-        raise ValueError(f"unable to decode uploaded image: {exc}") from exc
-
 
 @dataclass
 class EmbeddingVector:
@@ -101,105 +72,263 @@ class PersonProfile:
 
 
 # ---------------------------------------------------------------------------
-# SDK-only wrappers — every method calls the real SDK. No fallback branch.
-# Failures are re-raised as SDKProcessingError with context, not swallowed.
+# Image helpers
 # ---------------------------------------------------------------------------
+
+def load_image_from_upload(uploaded_file):
+    """
+    Read an uploaded image and return it as an RGB uint8 NumPy array.
+    """
+
+    if uploaded_file is None:
+        raise ValueError("uploaded_file is required")
+
+    if not hasattr(uploaded_file, "read"):
+        raise TypeError(
+            f"unsupported upload type: {type(uploaded_file).__name__}"
+        )
+
+    uploaded_file.seek(0)
+    image_bytes = uploaded_file.read()
+    uploaded_file.seek(0)
+
+    if not image_bytes:
+        raise ValueError("uploaded file is empty")
+
+    try:
+        pil_image = PILImage.open(io.BytesIO(image_bytes))
+        pil_image.load()
+
+        rgb_image = pil_image.convert("RGB")
+
+        return np.array(rgb_image, dtype=np.uint8)
+
+    except Exception as exc:
+        raise ValueError(
+            f"unable to decode uploaded image: {exc}"
+        ) from exc
+
+
+# ---------------------------------------------------------------------------
+# ImageProcessor wrapper
+# ---------------------------------------------------------------------------
+
 class ImageProcessor:
+
     @staticmethod
     def load(image):
         try:
             return SdkImageProcessor.load(image)
-        except Exception as exc:
-            raise SDKProcessingError(f"SDK ImageProcessor.load failed: {exc}") from exc
 
+        except Exception as exc:
+            raise SDKProcessingError(
+                f"SDK ImageProcessor.load failed: {exc}"
+            ) from exc
+
+
+# ---------------------------------------------------------------------------
+# Detector wrapper
+# ---------------------------------------------------------------------------
 
 class Detector:
+
     def __init__(self, config=None):
         self.config = config
+
         try:
-            self._sdk_detector = SdkDetector(config or AIEngineConfig())
+            self._sdk_detector = SdkDetector(
+                config or AIEngineConfig()
+            )
+
         except Exception as exc:
-            raise SDKProcessingError(f"Failed to construct SDK Detector: {exc}") from exc
+            raise SDKProcessingError(
+                f"Failed to construct SDK Detector: {exc}"
+            ) from exc
 
     def detect(self, image):
         try:
             return self._sdk_detector.detect(image)
-        except Exception as exc:
-            raise SDKProcessingError(f"SDK Detector.detect failed: {exc}") from exc
 
+        except Exception as exc:
+            raise SDKProcessingError(
+                f"SDK Detector.detect failed: {exc}"
+            ) from exc
+
+
+# ---------------------------------------------------------------------------
+# Embedder wrapper
+# ---------------------------------------------------------------------------
 
 class Embedder:
+
     def __init__(self):
         try:
             self._sdk_embedder = SdkEmbedder()
+
         except Exception as exc:
-            raise SDKProcessingError(f"Failed to construct SDK Embedder: {exc}") from exc
+            raise SDKProcessingError(
+                f"Failed to construct SDK Embedder: {exc}"
+            ) from exc
 
     def embed(self, detections, backend_faces):
         try:
-            sdk_embeddings = self._sdk_embedder.embed(detections, backend_faces)
+            sdk_embeddings = self._sdk_embedder.embed(
+                detections,
+                backend_faces,
+            )
+
         except Exception as exc:
-            raise SDKProcessingError(f"SDK Embedder.embed failed: {exc}") from exc
+            raise SDKProcessingError(
+                f"SDK Embedder.embed failed: {exc}"
+            ) from exc
 
         results = []
+
         for item in sdk_embeddings:
-            values = getattr(item.embedding, "values", None)
+
+            values = getattr(
+                getattr(item, "embedding", None),
+                "values",
+                None,
+            )
+
             if values is None:
                 raise SDKProcessingError(
-                    "SDK returned an embedding with no 'values' attribute; "
-                    "cannot proceed without a real embedding."
+                    "SDK returned an embedding without a 'values' attribute. "
+                    "Cannot continue without a real embedding."
                 )
+
             results.append(
                 type(
                     "FaceEmbedding",
                     (),
-                    {"embedding": EmbeddingVector(values=np.asarray(values, dtype=float))},
+                    {
+                        "embedding": EmbeddingVector(
+                            values=np.asarray(values, dtype=float)
+                        )
+                    },
                 )()
             )
+
         return results
 
 
+# ---------------------------------------------------------------------------
+# Matcher wrapper
+# ---------------------------------------------------------------------------
+
 class Matcher:
-    def __init__(self, config=None, threshold=0.5):
+
+    def __init__(self, config=None):
         self.config = config
-        self.threshold = threshold
+
         try:
-            self._sdk_matcher = SdkMatcher(config or AIEngineConfig())
+            self._sdk_matcher = SdkMatcher(
+                config or AIEngineConfig()
+            )
+
         except Exception as exc:
-            raise SDKProcessingError(f"Failed to construct SDK Matcher: {exc}") from exc
+            raise SDKProcessingError(
+                f"Failed to construct SDK Matcher: {exc}"
+            ) from exc
 
     def match(self, query_embedding, gallery):
         try:
-            return self._sdk_matcher.match(query_embedding, gallery)
-        except Exception as exc:
-            raise SDKProcessingError(f"SDK Matcher.match failed: {exc}") from exc
+            return self._sdk_matcher.match(
+                query_embedding,
+                gallery,
+            )
 
+        except Exception as exc:
+            raise SDKProcessingError(
+                f"SDK Matcher.match failed: {exc}"
+            ) from exc
+
+
+# ---------------------------------------------------------------------------
+# Detection helpers
+# ---------------------------------------------------------------------------
 
 def extract_bbox(detection):
-    """Extract (x1, y1, x2, y2) from an SDK detection object."""
+    """
+    Extract (x1, y1, x2, y2) from an SDK detection object.
+    """
+
     if hasattr(detection, "bounding_box"):
         bb = detection.bounding_box
-        return (int(bb.x1), int(bb.y1), int(bb.x2), int(bb.y2))
+
+        return (
+            int(bb.x1),
+            int(bb.y1),
+            int(bb.x2),
+            int(bb.y2),
+        )
 
     for attr in ("bbox", "box"):
+
         if hasattr(detection, attr):
-            box = np.asarray(getattr(detection, attr)).flatten()
+
+            box = np.asarray(
+                getattr(detection, attr)
+            ).flatten()
+
             if len(box) >= 4:
                 x1, y1, x2, y2 = box[:4]
-                return (int(x1), int(y1), int(x2), int(y2))
 
-    if all(hasattr(detection, a) for a in ("x1", "y1", "x2", "y2")):
-        return (int(detection.x1), int(detection.y1), int(detection.x2), int(detection.y2))
+                return (
+                    int(x1),
+                    int(y1),
+                    int(x2),
+                    int(y2),
+                )
 
-    raise ValueError("Bounding box not found on SDK detection object.")
+    if all(
+        hasattr(detection, attr)
+        for attr in ("x1", "y1", "x2", "y2")
+    ):
+        return (
+            int(detection.x1),
+            int(detection.y1),
+            int(detection.x2),
+            int(detection.y2),
+        )
 
+    raise SDKProcessingError(
+        "Bounding box not found on SDK detection object."
+    )
+
+
+# ---------------------------------------------------------------------------
+# Visualization helper
+# ---------------------------------------------------------------------------
 
 def draw_detection(image, bbox, label, matched=True):
-    """Draw bounding box and label on an image."""
+    """
+    Draw a detection bounding box and label.
+    """
+
     x1, y1, x2, y2 = bbox
+
     color = (0, 255, 0) if matched else (255, 0, 0)
-    cv2.rectangle(image, (x1, y1), (x2, y2), color, 2)
-    cv2.putText(image, label, (x1, max(20, y1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+
+    cv2.rectangle(
+        image,
+        (x1, y1),
+        (x2, y2),
+        color,
+        2,
+    )
+
+    cv2.putText(
+        image,
+        label,
+        (x1, max(20, y1 - 8)),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.6,
+        color,
+        2,
+    )
+
     return image
 
 
