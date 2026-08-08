@@ -209,9 +209,11 @@ def api_attendance(request):
     embedder = Embedder()
     all_present_students = {}
     annotated_images = []
-
+    count = 1
     try:
         for image_file in image_files:
+            print("Image Processing:",count)
+            
 
             image_array = load_image_from_upload(image_file)
             annotated_image = image_array.copy()
@@ -292,6 +294,8 @@ def api_attendance(request):
             annotated_images.append(
                 request.build_absolute_uri(f"{settings.MEDIA_URL}attendance_results/{filename}")
             )
+            print("Processed image",count)
+            count += 1
 
     except Exception as ex:
         return Response({'error': 'failed to process classroom image', 'detail': str(ex)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

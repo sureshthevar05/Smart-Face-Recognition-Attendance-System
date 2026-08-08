@@ -56,45 +56,8 @@ pip install django djangorestframework numpy opencv-python pillow
 
 ---
 
-## 6. Create the `libs` folder (if it doesn't already exist)
 
-This folder will contain the Face Recognition SDK.
-
-```bash
-mkdir libs
-```
-
-> If the folder already exists, you can ignore the warning.
-
----
-
-## 7. Move into the `libs` folder
-
-```bash
-cd libs
-```
-
----
-
-## 8. Clone the Face Recognition SDK
-
-Downloads the proprietary SDK required by the backend.
-
-```bash
-git clone https://github.com/sureshthevar05/Face-Recognition-SDK
-```
-
----
-
-## 9. Return to the project root
-
-```bash
-cd ..
-```
-
----
-
-## 10. Create database migration files
+## 6. Create database migration files
 
 Generates migration files based on your Django models.
 
@@ -104,7 +67,7 @@ python manage.py makemigrations
 
 ---
 
-## 11. Apply the migrations
+## 7. Apply the migrations
 
 Creates the required database tables.
 
@@ -114,7 +77,7 @@ python manage.py migrate
 
 ---
 
-## 12. Create an administrator account
+## 8. Create an administrator account
 
 Creates a Django admin user. You'll be prompted to enter:
 
@@ -128,7 +91,7 @@ python manage.py createsuperuser
 
 ---
 
-## 13. Start the Django development server
+## 9. Start the Django development server
 
 Runs the backend locally.
 
@@ -138,7 +101,7 @@ python manage.py runserver
 
 ---
 
-## 14. Open the application
+## 10. Open the application
 
 Once the server starts, open the following URL in your browser:
 
@@ -146,7 +109,7 @@ Once the server starts, open the following URL in your browser:
 http://127.0.0.1:8000
 ```
 ---
-### 15. Open a new terminal and navigate to the frontend folder
+### 11. Open a new terminal and navigate to the frontend folder
 
 Keep the Django backend running in the first terminal. Open a **new terminal** and move to the `frontend` directory.
 
@@ -156,7 +119,7 @@ cd .\frontend\
 
 ---
 
-### 16. Start the frontend HTTP server
+### 12. Start the frontend HTTP server
 
 Serves the frontend locally on **[http://localhost:5500/frontend.html](http://localhost:5500/frontend.html)**.
 

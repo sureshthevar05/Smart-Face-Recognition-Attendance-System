@@ -11,8 +11,7 @@ that look legitimate.
 """
 
 import io
-import sys
-from pathlib import Path
+
 from dataclasses import dataclass
 
 import cv2
@@ -31,15 +30,7 @@ class SDKProcessingError(RuntimeError):
 # ---------------------------------------------------------------------------
 # SDK import — no try/except swallowing. If this fails, the app should fail.
 # ---------------------------------------------------------------------------
-sdk_root = Path(__file__).resolve().parent.parent / "libs" / "Face-Recognition-SDK" / "ai_engine"
-if not sdk_root.exists():
-    raise SDKNotAvailableError(
-        f"Face-Recognition SDK not found at expected path: {sdk_root}. "
-        "Check that the SDK repo is present under libs/Face-Recognition-SDK."
-    )
 
-if str(sdk_root) not in sys.path:
-    sys.path.insert(0, str(sdk_root))
 
 try:
     from ai_engine import (
