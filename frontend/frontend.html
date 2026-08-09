@@ -23,6 +23,8 @@
         --amber-wash: #fef3e2;
         --red: #dc2626;
         --red-wash: #fdecec;
+        --green: #15803d;
+        --green-wash: #e9f7ef;
         --radius: 14px;
     }
 
@@ -270,10 +272,17 @@
         margin: 30px 0 14px;
         display: flex;
         align-items: center;
+        justify-content: space-between;
         gap: 9px;
     }
 
-    .section-title::before {
+    .section-title .title-text {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+    }
+
+    .section-title .title-text::before {
         content: "";
         width: 6px;
         height: 6px;
@@ -315,14 +324,14 @@
         text-align: center;
     }
 
-    /* -------------------- BUTTON -------------------- */
+    /* -------------------- BUTTONS -------------------- */
 
     .button-container {
         text-align: center;
         margin-top: 8px;
     }
 
-    #uploadBtn {
+    .btn-primary {
         border: none;
         background: var(--ink);
         color: white;
@@ -337,19 +346,36 @@
         box-shadow: 0 6px 16px rgba(15,23,42,0.18);
     }
 
-    #uploadBtn:hover:not(:disabled) {
+    .btn-primary:hover:not(:disabled) {
         background: var(--cyan);
         transform: translateY(-1px);
         box-shadow: 0 8px 20px rgba(8,145,178,0.28);
     }
 
-    #uploadBtn:active:not(:disabled) { transform: translateY(0); }
+    .btn-primary:active:not(:disabled) { transform: translateY(0); }
 
-    #uploadBtn:disabled {
+    .btn-primary:disabled {
         background: #b6bdc9;
         cursor: not-allowed;
         box-shadow: none;
     }
+
+    .btn-ghost {
+        border: 1.5px solid var(--line);
+        background: var(--panel);
+        color: var(--ink-soft);
+        padding: 9px 16px;
+        border-radius: 8px;
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        cursor: pointer;
+        transition: 0.15s;
+    }
+
+    .btn-ghost:hover { border-color: var(--cyan); color: var(--cyan); }
 
     /* -------------------- STATUS -------------------- */
 
@@ -361,7 +387,7 @@
         min-height: 22px;
     }
 
-    .success { color: #15803d; }
+    .success { color: var(--green); }
     .error { color: var(--red); }
     .processing {
         color: var(--cyan);
@@ -387,7 +413,7 @@
 
     .summary {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(4, 1fr);
         gap: 14px;
         margin-top: 26px;
     }
@@ -399,6 +425,10 @@
         border-radius: 10px;
         padding: 20px 18px;
     }
+
+    .summary-card.is-present { border-left-color: var(--green); }
+    .summary-card.is-absent { border-left-color: var(--red); }
+    .summary-card.is-unknown { border-left-color: var(--amber); }
 
     .summary-card .number {
         font-family: 'IBM Plex Mono', monospace;
@@ -446,14 +476,45 @@
         font-size: 14px;
     }
 
-    td:nth-child(2), td:nth-child(4) {
-        font-family: 'IBM Plex Mono', monospace;
-        font-size: 13px;
-    }
+    td.mono { font-family: 'IBM Plex Mono', monospace; font-size: 13px; }
 
     tr:last-child td { border-bottom: none; }
-    tr:nth-child(even) { background: #fafbfd; }
-    tr:hover { background: var(--cyan-wash); }
+    tr.row-absent { background: var(--red-wash); }
+    tr.row-absent:hover { background: #fbdede; }
+    tr.row-present:nth-child(even) { background: #fafbfd; }
+    tr.row-present:hover { background: var(--cyan-wash); }
+
+    .status-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 10px;
+        border-radius: 20px;
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 11.5px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+    }
+
+    .status-badge.present { background: var(--green-wash); color: var(--green); }
+    .status-badge.absent { background: var(--red-wash); color: var(--red); }
+
+    .status-toggle {
+        border: 1px solid var(--line);
+        background: var(--panel);
+        color: var(--ink-soft);
+        border-radius: 7px;
+        padding: 5px 10px;
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        margin-left: 8px;
+        transition: 0.15s;
+    }
+
+    .status-toggle:hover { border-color: var(--cyan); color: var(--cyan); }
 
     .similarity {
         font-weight: 600;
@@ -478,6 +539,47 @@
         border-radius: 3px;
     }
 
+    .sim-dash { color: var(--ink-faint); }
+
+    .edited-tag {
+        margin-left: 8px;
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 10px;
+        color: var(--amber);
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+    }
+
+    /* -------------------- REVIEW BAR -------------------- */
+
+    .review-bar {
+        position: sticky;
+        bottom: 18px;
+        margin-top: 20px;
+        background: var(--ink);
+        border-radius: 12px;
+        padding: 14px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        box-shadow: 0 10px 30px rgba(15,23,42,0.28);
+    }
+
+    .review-bar span {
+        color: #cbd5e1;
+        font-family: 'IBM Plex Mono', monospace;
+        font-size: 12.5px;
+    }
+
+    .review-bar span b { color: white; }
+
+    .review-bar .btn-primary {
+        padding: 10px 24px;
+        font-size: 13.5px;
+        box-shadow: none;
+    }
+
     /* -------------------- HIDDEN -------------------- */
 
     .hidden { display: none; }
@@ -487,9 +589,10 @@
     @media (max-width: 700px) {
         .container { padding: 30px 0 50px; }
         .form-grid { grid-template-columns: 1fr; }
-        .summary { grid-template-columns: 1fr; }
+        .summary { grid-template-columns: 1fr 1fr; }
         .header { flex-direction: column-reverse; }
         .header h1 { font-size: 25px; }
+        .review-bar { flex-direction: column; align-items: stretch; }
     }
 </style>
 </head>
@@ -502,7 +605,7 @@
         <div>
             <div class="header-eyebrow"><span class="dot"></span>Attendance · Face Recognition</div>
             <h1>AI Attendance Recognition</h1>
-            <p>Upload classroom images and automatically identify students present, matched against your enrolled faces.</p>
+            <p>Upload classroom images to identify students present. Review the results and correct anything the AI missed before saving.</p>
         </div>
         <div class="scan-mark">
             <svg viewBox="0 0 24 24" fill="none" stroke="#06b6d4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -573,13 +676,13 @@
         <input type="file" id="imageInput" accept="image/*" multiple>
         <div id="fileCount"></div>
 
-        <h2 class="section-title">Selected Images</h2>
+        <h2 class="section-title"><span class="title-text">Selected Images</span></h2>
         <div class="images" id="previewContainer"></div>
     </div>
 
     <!-- PROCESS BUTTON -->
     <div class="button-container">
-        <button id="uploadBtn">Process Attendance</button>
+        <button id="uploadBtn" class="btn-primary">Process Attendance</button>
     </div>
 
     <!-- STATUS -->
@@ -588,34 +691,41 @@
     <!-- SUMMARY -->
     <div id="summary" class="summary hidden">
         <div class="summary-card">
-            <div class="number" id="studentCount">0</div>
-            <div class="label">Students Present</div>
+            <div class="number" id="totalCount">0</div>
+            <div class="label">Total Students</div>
         </div>
-        <div class="summary-card">
-            <div class="number" id="imageCount">0</div>
-            <div class="label">Images Processed</div>
+        <div class="summary-card is-present">
+            <div class="number" id="presentCount">0</div>
+            <div class="label">Present</div>
         </div>
-        <div class="summary-card">
-            <div class="number" id="classInfo">-</div>
-            <div class="label">Class</div>
+        <div class="summary-card is-absent">
+            <div class="number" id="absentCount">0</div>
+            <div class="label">Absent</div>
+        </div>
+        <div class="summary-card is-unknown">
+            <div class="number" id="unknownCount">0</div>
+            <div class="label">Unknown Faces</div>
         </div>
     </div>
 
     <!-- ANNOTATED IMAGES -->
     <div id="annotatedSection" class="hidden">
-        <h2 class="section-title">Annotated Images</h2>
+        <h2 class="section-title"><span class="title-text">Annotated Images</span></h2>
         <div class="images" id="annotatedContainer"></div>
     </div>
 
-    <!-- STUDENTS -->
-    <div id="studentsSection" class="hidden">
-        <h2 class="section-title">Students Present</h2>
+    <!-- ATTENDANCE TABLE -->
+    <div id="attendanceSection" class="hidden">
+        <h2 class="section-title">
+            <span class="title-text">Attendance · Absent First</span>
+            <button id="resetBtn" class="btn-ghost">Reset Corrections</button>
+        </h2>
         <table id="resultTable">
             <thead>
                 <tr>
-                    <th>#</th>
-                    <th>Student ID</th>
+                    <th>Roll No.</th>
                     <th>Name</th>
+                    <th>Status</th>
                     <th>Similarity</th>
                 </tr>
             </thead>
@@ -625,9 +735,16 @@
 
 </div>
 
+<!-- STICKY REVIEW BAR -->
+<div id="reviewBar" class="review-bar hidden">
+    <span><b id="editCount">0</b> correction(s) pending review</span>
+    <button id="saveCorrectionsBtn" class="btn-primary">Save Corrections</button>
+</div>
+
 <script>
 
-const API_URL = "http://127.0.0.1:8000/api/attendance/";
+const PROCESS_URL = "http://127.0.0.1:8000/api/attendance/";
+const UPDATE_URL = "http://127.0.0.1:8000/api/attendance/update/";
 
 const imageInput = document.getElementById("imageInput");
 const uploadBox = document.getElementById("uploadBox");
@@ -639,8 +756,16 @@ const statusDiv = document.getElementById("status");
 const departmentInput = document.getElementById("department");
 const yearInput = document.getElementById("year");
 const sectionInput = document.getElementById("section");
+const reviewBar = document.getElementById("reviewBar");
+const editCountSpan = document.getElementById("editCount");
+const saveCorrectionsBtn = document.getElementById("saveCorrectionsBtn");
+const resetBtn = document.getElementById("resetBtn");
 
 let selectedFiles = [];
+// attendanceState: student_id -> row object with a mutable `status`.
+// `originalStatus` is kept so we can tell which rows were manually edited
+// and reset them back to the AI result on demand.
+let attendanceState = new Map();
 
 /* IMAGE SELECTION */
 imageInput.addEventListener("change", function () {
@@ -725,10 +850,12 @@ uploadBtn.addEventListener("click", async function () {
     }
 
     document.getElementById("annotatedSection").classList.add("hidden");
-    document.getElementById("studentsSection").classList.add("hidden");
+    document.getElementById("attendanceSection").classList.add("hidden");
     document.getElementById("summary").classList.add("hidden");
+    reviewBar.classList.add("hidden");
     annotatedContainer.innerHTML = "";
     document.querySelector("#resultTable tbody").innerHTML = "";
+    attendanceState = new Map();
 
     uploadBtn.disabled = true;
     uploadBtn.textContent = "Processing...";
@@ -740,17 +867,8 @@ uploadBtn.addEventListener("click", async function () {
     formData.append("year", yearInput.value);
     formData.append("section", sectionInput.value);
 
-    console.log("Sending request:");
-    for (const [key, value] of formData.entries()) {
-        if (value instanceof File) {
-            console.log(key, value.name, value.size + " bytes");
-        } else {
-            console.log(key, value);
-        }
-    }
-
     try {
-        const response = await fetch(API_URL, { method: "POST", body: formData });
+        const response = await fetch(PROCESS_URL, { method: "POST", body: formData });
 
         if (!response.ok) {
             let message = `HTTP ${response.status}`;
@@ -767,60 +885,11 @@ uploadBtn.addEventListener("click", async function () {
         const data = await response.json();
         console.log("Attendance API response:", data);
 
-        const students = data.present || [];
+        renderSummary(data.summary);
+        renderAnnotatedImages(data.annotated_images || []);
+        renderAttendanceTable(data.attendance || []);
 
-        document.getElementById("studentCount").textContent = students.length;
-        document.getElementById("imageCount").textContent = selectedFiles.length;
-        document.getElementById("classInfo").textContent = `${departmentInput.value} - ${yearInput.value} - ${sectionInput.value}`;
-        document.getElementById("summary").classList.remove("hidden");
-
-        if (data.annotated_images && data.annotated_images.length > 0) {
-            document.getElementById("annotatedSection").classList.remove("hidden");
-
-            data.annotated_images.forEach(url => {
-                const card = document.createElement("div");
-                card.className = "image-card bracket-frame";
-                card.innerHTML = '<span class="bl"></span><span class="br"></span>';
-
-                const img = document.createElement("img");
-                img.src = url;
-                img.alt = "Annotated attendance image";
-
-                card.appendChild(img);
-                annotatedContainer.appendChild(card);
-            });
-        }
-
-        const tbody = document.querySelector("#resultTable tbody");
-
-        students.forEach((student, index) => {
-            const row = document.createElement("tr");
-
-            const number = document.createElement("td");
-            number.textContent = index + 1;
-
-            const id = document.createElement("td");
-            id.textContent = student.person_id ?? "-";
-
-            const name = document.createElement("td");
-            name.textContent = student.display_name ?? "-";
-
-            const similarity = document.createElement("td");
-            const similarityValue = Number(student.similarity || 0);
-            const pct = (similarityValue * 100).toFixed(2);
-
-            similarity.className = "similarity";
-            similarity.innerHTML = `<span class="sim-bar"><span class="sim-bar-fill" style="width:${Math.min(pct,100)}%"></span></span>${pct}%`;
-
-            row.appendChild(number);
-            row.appendChild(id);
-            row.appendChild(name);
-            row.appendChild(similarity);
-            tbody.appendChild(row);
-        });
-
-        document.getElementById("studentsSection").classList.remove("hidden");
-        showStatus("✓ Attendance completed successfully.", "success");
+        showStatus("✓ Attendance processed. Review results below before saving corrections.", "success");
 
     } catch (error) {
         console.error("Attendance API error:", error);
@@ -829,6 +898,167 @@ uploadBtn.addEventListener("click", async function () {
 
     uploadBtn.disabled = false;
     uploadBtn.textContent = "Process Attendance";
+});
+
+function renderSummary(summary) {
+    if (!summary) return;
+    document.getElementById("totalCount").textContent = summary.total_students ?? 0;
+    document.getElementById("presentCount").textContent = summary.present ?? 0;
+    document.getElementById("absentCount").textContent = summary.absent ?? 0;
+    document.getElementById("unknownCount").textContent = summary.unknown ?? 0;
+    document.getElementById("summary").classList.remove("hidden");
+}
+
+function renderAnnotatedImages(images) {
+    if (images.length === 0) return;
+    document.getElementById("annotatedSection").classList.remove("hidden");
+    images.forEach(url => {
+        const card = document.createElement("div");
+        card.className = "image-card bracket-frame";
+        card.innerHTML = '<span class="bl"></span><span class="br"></span>';
+        const img = document.createElement("img");
+        img.src = url;
+        img.alt = "Annotated attendance image";
+        card.appendChild(img);
+        annotatedContainer.appendChild(card);
+    });
+}
+
+function renderAttendanceTable(rows) {
+    if (rows.length === 0) return;
+
+    // Backend already sorts absent-first / by roll number, but we re-sort
+    // defensively here since row order will change as corrections are made.
+    rows.forEach(row => attendanceState.set(String(row.student_id), {
+        ...row,
+        originalStatus: row.status,
+    }));
+
+    document.getElementById("attendanceSection").classList.remove("hidden");
+    redrawAttendanceTable();
+}
+
+function redrawAttendanceTable() {
+    const tbody = document.querySelector("#resultTable tbody");
+    tbody.innerHTML = "";
+
+    const rows = Array.from(attendanceState.values()).sort((a, b) => {
+        if (a.status !== b.status) return a.status === "absent" ? -1 : 1;
+        return String(a.roll_number).localeCompare(String(b.roll_number), undefined, { numeric: true });
+    });
+
+    rows.forEach(row => {
+        const tr = document.createElement("tr");
+        tr.className = row.status === "absent" ? "row-absent" : "row-present";
+
+        const roll = document.createElement("td");
+        roll.className = "mono";
+        roll.textContent = row.roll_number ?? "-";
+
+        const name = document.createElement("td");
+        name.textContent = row.display_name ?? "-";
+
+        const statusCell = document.createElement("td");
+        const badge = document.createElement("span");
+        badge.className = `status-badge ${row.status}`;
+        badge.textContent = row.status;
+        statusCell.appendChild(badge);
+
+        if (row.status !== row.originalStatus) {
+            const tag = document.createElement("span");
+            tag.className = "edited-tag";
+            tag.textContent = "edited";
+            statusCell.appendChild(tag);
+        }
+
+        const toggleBtn = document.createElement("button");
+        toggleBtn.className = "status-toggle";
+        toggleBtn.textContent = row.status === "present" ? "Mark absent" : "Mark present";
+        toggleBtn.addEventListener("click", () => {
+            row.status = row.status === "present" ? "absent" : "present";
+            redrawAttendanceTable();
+            updateReviewBar();
+        });
+        statusCell.appendChild(toggleBtn);
+
+        const simCell = document.createElement("td");
+        if (row.similarity != null) {
+            const pct = (row.similarity * 100).toFixed(2);
+            simCell.className = "similarity";
+            simCell.innerHTML = `<span class="sim-bar"><span class="sim-bar-fill" style="width:${Math.min(pct,100)}%"></span></span>${pct}%`;
+        } else {
+            simCell.innerHTML = '<span class="sim-dash">—</span>';
+        }
+
+        tr.appendChild(roll);
+        tr.appendChild(name);
+        tr.appendChild(statusCell);
+        tr.appendChild(simCell);
+        tbody.appendChild(tr);
+    });
+
+    updateReviewBar();
+}
+
+function updateReviewBar() {
+    const editedCount = Array.from(attendanceState.values())
+        .filter(row => row.status !== row.originalStatus).length;
+
+    if (editedCount > 0) {
+        editCountSpan.textContent = editedCount;
+        reviewBar.classList.remove("hidden");
+    } else {
+        reviewBar.classList.add("hidden");
+    }
+}
+
+resetBtn.addEventListener("click", () => {
+    attendanceState.forEach(row => { row.status = row.originalStatus; });
+    redrawAttendanceTable();
+});
+
+/* SAVE CORRECTIONS */
+saveCorrectionsBtn.addEventListener("click", async function () {
+    const edited = Array.from(attendanceState.values())
+        .filter(row => row.status !== row.originalStatus)
+        .map(row => ({ student_id: row.student_id, status: row.status }));
+
+    if (edited.length === 0) return;
+
+    saveCorrectionsBtn.disabled = true;
+    saveCorrectionsBtn.textContent = "Saving...";
+    showStatus("Saving corrections...", "processing");
+
+    try {
+        const response = await fetch(UPDATE_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ attendance: edited }),
+        });
+
+        if (!response.ok) {
+            let message = `HTTP ${response.status}`;
+            try {
+                const errorData = await response.json();
+                if (errorData.error) message = errorData.error;
+            } catch (error) {
+                message += " " + response.statusText;
+            }
+            throw new Error(message);
+        }
+
+        // Corrections are now the source of truth — lock in as the new baseline.
+        attendanceState.forEach(row => { row.originalStatus = row.status; });
+        redrawAttendanceTable();
+        showStatus("✓ Corrections saved successfully.", "success");
+
+    } catch (error) {
+        console.error("Update API error:", error);
+        showStatus("✕ " + error.message, "error");
+    }
+
+    saveCorrectionsBtn.disabled = false;
+    saveCorrectionsBtn.textContent = "Save Corrections";
 });
 
 function showStatus(message, type) {

@@ -1,5 +1,5 @@
 from django.urls import path
-from .views import  api_enrollments, api_attendance
+from .views import  api_enrollments, api_attendance,api_attendance_update
 
 urlpatterns = [
     path(
@@ -12,4 +12,7 @@ urlpatterns = [
         api_attendance,
         name="api-attendance"
     ),
+    path('api/attendance/update/', 
+        api_attendance_update, 
+        name='attendance-update')
 ]
