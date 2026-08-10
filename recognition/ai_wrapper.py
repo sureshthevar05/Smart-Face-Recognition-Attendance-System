@@ -1,3 +1,4 @@
+<<<<<<< Updated upstream
 """
 Strict adapter for the Face Recognition SDK (ai_engine).
 
@@ -9,17 +10,29 @@ imported or an SDK operation fails, an explicit exception is raised.
 
 This is important for face recognition: the system must never silently
 produce fake detections, embeddings, or matches.
+=======
+"""Strict adapter for the Face Recognition SDK (ai_engine).
+
+This module provides helper functions for image loading, bounding box extraction,
+and detection visualization.
+>>>>>>> Stashed changes
 """
 
 import io
 import logging
+<<<<<<< Updated upstream
 from dataclasses import dataclass
+=======
+import sys
+from pathlib import Path
+>>>>>>> Stashed changes
 
 import cv2
 import numpy as np
 from PIL import Image as PILImage
 
 logger = logging.getLogger(__name__)
+<<<<<<< Updated upstream
 
 
 # ---------------------------------------------------------------------------
@@ -36,6 +49,24 @@ class SDKProcessingError(RuntimeError):
 
 # ---------------------------------------------------------------------------
 # SDK import
+=======
+
+
+# ---------------------------------------------------------------------------
+# Exceptions
+# ---------------------------------------------------------------------------
+
+class SDKNotAvailableError(RuntimeError):
+    """Raised when the Face Recognition SDK cannot be imported."""
+
+
+class SDKProcessingError(RuntimeError):
+    """Raised when an operation performed by the SDK fails."""
+
+
+# ---------------------------------------------------------------------------
+# SDK import check
+>>>>>>> Stashed changes
 # ---------------------------------------------------------------------------
 
 try:
@@ -48,30 +79,103 @@ try:
     )
 except Exception as exc:
     raise SDKNotAvailableError(
+<<<<<<< Updated upstream
         "Failed to import the ai_engine Face Recognition SDK. "
         "Make sure the SDK is installed and its dependencies are available."
+=======
+        f"Failed to import ai_engine from {sdk_root}. "
+        f"The inner exception was: {type(exc).__name__}: {exc}"
+>>>>>>> Stashed changes
     ) from exc
 
 logger.info("Face Recognition SDK loaded successfully")
 
 
 # ---------------------------------------------------------------------------
+<<<<<<< Updated upstream
 # Application-level data structures
 # ---------------------------------------------------------------------------
+=======
+# Image helpers
+# ---------------------------------------------------------------------------
 
-@dataclass
-class EmbeddingVector:
-    values: np.ndarray
+def load_image_from_upload(uploaded_file):
+    """Read an uploaded image and return it as an RGB uint8 NumPy array."""
+
+    if uploaded_file is None:
+        raise ValueError("uploaded_file is required")
+
+    if not hasattr(uploaded_file, "read"):
+        raise TypeError(
+            f"unsupported upload type: {type(uploaded_file).__name__}"
+        )
+
+    uploaded_file.seek(0)
+    image_bytes = uploaded_file.read()
+    uploaded_file.seek(0)
+
+    if not image_bytes:
+        raise ValueError("uploaded file is empty")
+
+    try:
+        pil_image = PILImage.open(io.BytesIO(image_bytes))
+        pil_image.load()
+        rgb_image = pil_image.convert("RGB")
+        return np.array(rgb_image, dtype=np.uint8)
+    except Exception as exc:
+        raise ValueError(f"unable to decode uploaded image: {exc}") from exc
+
+>>>>>>> Stashed changes
+
+# ---------------------------------------------------------------------------
+# Detection helpers
+# ---------------------------------------------------------------------------
+
+def extract_bbox(detection):
+    """Extract (x1, y1, x2, y2) from an SDK detection object."""
+
+    if hasattr(detection, "bounding_box"):
+        bb = detection.bounding_box
+        return (int(bb.x1), int(bb.y1), int(bb.x2), int(bb.y2))
+
+    for attr in ("bbox", "box"):
+        if hasattr(detection, attr):
+            box = np.asarray(getattr(detection, attr)).flatten()
+            if len(box) >= 4:
+                x1, y1, x2, y2 = box[:4]
+                return (int(x1), int(y1), int(x2), int(y2))
+
+    if all(hasattr(detection, attr) for attr in ("x1", "y1", "x2", "y2")):
+        return (
+            int(detection.x1),
+            int(detection.y1),
+            int(detection.x2),
+            int(detection.y2),
+        )
+
+    raise SDKProcessingError("Bounding box not found on SDK detection object.")
 
 
-@dataclass
-class PersonProfile:
-    person_id: str
-    display_name: str
-    embedding: EmbeddingVector
+def draw_detection(image, bbox, label, matched=True):
+    """Draw a detection bounding box and label."""
+    x1, y1, x2, y2 = bbox
+    color = (0, 255, 0) if matched else (255, 0, 0)
+
+    cv2.rectangle(image, (x1, y1), (x2, y2), color, 2)
+    cv2.putText(
+        image,
+        label,
+        (x1, max(20, y1 - 8)),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.6,
+        color,
+        2,
+    )
+    return image
 
 
 # ---------------------------------------------------------------------------
+<<<<<<< Updated upstream
 # Image helpers
 # ---------------------------------------------------------------------------
 
@@ -113,6 +217,11 @@ def load_image_from_upload(uploaded_file):
 # ImageProcessor wrapper
 # ---------------------------------------------------------------------------
 
+=======
+# Wrapper classes (for backwards compatibility)
+# ---------------------------------------------------------------------------
+
+>>>>>>> Stashed changes
 class ImageProcessor:
 
     @staticmethod
@@ -172,16 +281,21 @@ class Embedder:
 
     def embed(self, detections, backend_faces):
         try:
+<<<<<<< Updated upstream
             sdk_embeddings = self._sdk_embedder.embed(
                 detections,
                 backend_faces,
             )
 
+=======
+            return self._sdk_embedder.embed(detections, backend_faces)
+>>>>>>> Stashed changes
         except Exception as exc:
             raise SDKProcessingError(
                 f"SDK Embedder.embed failed: {exc}"
             ) from exc
 
+<<<<<<< Updated upstream
         results = []
 
         for item in sdk_embeddings:
@@ -212,6 +326,8 @@ class Embedder:
 
         return results
 
+=======
+>>>>>>> Stashed changes
 
 # ---------------------------------------------------------------------------
 # Matcher wrapper
@@ -223,10 +339,14 @@ class Matcher:
         self.config = config
 
         try:
+<<<<<<< Updated upstream
             self._sdk_matcher = SdkMatcher(
                 config or AIEngineConfig()
             )
 
+=======
+            self._sdk_matcher = SdkMatcher(config or AIEngineConfig(similarity_threshold=threshold))
+>>>>>>> Stashed changes
         except Exception as exc:
             raise SDKProcessingError(
                 f"Failed to construct SDK Matcher: {exc}"
@@ -249,6 +369,7 @@ class Matcher:
 # Detection helpers
 # ---------------------------------------------------------------------------
 
+<<<<<<< Updated upstream
 def extract_bbox(detection):
     """
     Extract (x1, y1, x2, y2) from an SDK detection object.
@@ -332,13 +453,13 @@ def draw_detection(image, bbox, label, matched=True):
     return image
 
 
+=======
+>>>>>>> Stashed changes
 __all__ = [
     "ImageProcessor",
     "Detector",
     "Embedder",
     "Matcher",
-    "PersonProfile",
-    "EmbeddingVector",
     "load_image_from_upload",
     "extract_bbox",
     "draw_detection",
