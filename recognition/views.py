@@ -1,8 +1,15 @@
+import os
+import multiprocessing
+
+# Unlock all CPU cores for C++ ONNX Runtime and BLAS matrix multiplication
+cpu_count = str(multiprocessing.cpu_count())
+os.environ["OMP_NUM_THREADS"] = cpu_count
+os.environ["MKL_NUM_THREADS"] = cpu_count
+os.environ["OPENBLAS_NUM_THREADS"] = cpu_count
+os.environ["NUMEXPR_NUM_THREADS"] = cpu_count
+
 from django.shortcuts import render, redirect
-<<<<<<< Updated upstream
-=======
 from django.views.decorators.csrf import csrf_exempt
->>>>>>> Stashed changes
 from .models import FaceEmbeddingQueue, Student, FaceEmbedding, Attendance
 
 # DRF imports
@@ -15,9 +22,7 @@ import json
 import time
 from django.utils import timezone
 from django.conf import settings
-from django.views.decorators.csrf import csrf_exempt
 
-import os
 import uuid
 import cv2
 import numpy as np
@@ -25,8 +30,6 @@ import numpy as np
 # Supporting helper functions
 from .ai_wrapper import load_image_from_upload, extract_bbox, draw_detection
 
-<<<<<<< Updated upstream
-=======
 # Direct Native SDK Core & Schemas (thread-safe, high-speed C++ matching)
 from ai_engine import Detector, Embedder, Matcher, ImageProcessor, AIEngineConfig
 from ai_engine.schemas import PersonProfile, EmbeddingVector
@@ -35,7 +38,60 @@ from ai_engine.schemas import PersonProfile, EmbeddingVector
 DETECTOR_CONFIG = AIEngineConfig(detector_size=(480, 480))
 GLOBAL_DETECTOR = Detector(config=DETECTOR_CONFIG)
 GLOBAL_EMBEDDER = Embedder()
->>>>>>> Stashed changes
+
+
+def resize_image_max_dim(image_array, max_dim=1920):
+    """Downscale image if width or height exceeds max_dim while preserving aspect ratio."""
+    height, width = image_array.shape[:2]
+    if max(height, width) > max_dim:
+        scale = max_dim / float(max(height, width))
+        new_width = int(width * scale)
+        new_height = int(height * scale)
+        return cv2.resize(image_array, (new_width, new_height), interpolation=cv2.INTER_AREA)
+    return image_array
+
+
+def draw_image_watermark(image, department, year, section, timestamp_str):
+    """Draw class details, department, section, and date/time on the bottom-right corner of the image."""
+    h, w = image.shape[:2]
+
+    line1 = f"Dept: {department} | Year: {year} | Sec: {section}"
+    line2 = f"Date: {timestamp_str}"
+
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    font_scale = max(0.45, min(w, h) / 1600.0)
+    thickness = max(1, int(font_scale * 2))
+
+    (w1, h1), _ = cv2.getTextSize(line1, font, font_scale, thickness)
+    (w2, h2), _ = cv2.getTextSize(line2, font, font_scale, thickness)
+
+    max_text_width = max(w1, w2)
+    total_height = h1 + h2 + 12
+
+    margin_x = 15
+    margin_y = 15
+
+    box_x1 = max(0, w - max_text_width - (margin_x * 2))
+    box_y1 = max(0, h - total_height - (margin_y * 2))
+    box_x2 = min(w, w - 5)
+    box_y2 = min(h, h - 5)
+
+    # Semi-transparent dark background box for maximum legibility
+    sub_img = image[box_y1:box_y2, box_x1:box_x2]
+    if sub_img.size > 0:
+        black_rect = np.zeros(sub_img.shape, dtype=np.uint8)
+        res = cv2.addWeighted(sub_img, 0.4, black_rect, 0.6, 0)
+        image[box_y1:box_y2, box_x1:box_x2] = res
+
+    text1_x = max(10, w - margin_x - w1)
+    text1_y = max(20, h - margin_y - h2 - 8)
+    text2_x = max(10, w - margin_x - w2)
+    text2_y = max(35, h - margin_y)
+
+    cv2.putText(image, line1, (text1_x, text1_y), font, font_scale, (255, 255, 255), thickness, cv2.LINE_AA)
+    cv2.putText(image, line2, (text2_x, text2_y), font, font_scale, (255, 255, 255), thickness, cv2.LINE_AA)
+
+    return image
 
 
 @api_view(['POST'])
@@ -66,6 +122,8 @@ def api_enrollments(request):
     for img in images:
         try:
             image_array = load_image_from_upload(img)
+            # Pre-scale oversized camera photos to max 1920px (1080p) while preserving aspect ratio
+            image_array = resize_image_max_dim(image_array, max_dim=1920)
             # Fix: Convert RGB to BGR for AI model accuracy
             bgr_image = cv2.cvtColor(image_array, cv2.COLOR_RGB2BGR)
             image = ImageProcessor.load(bgr_image)
@@ -108,142 +166,71 @@ def api_enrollments(request):
 
 @csrf_exempt
 @api_view(['POST'])
-<<<<<<< Updated upstream
-#@parser_classes([MultiPartParser, FormParser])
-=======
->>>>>>> Stashed changes
 def api_attendance(request):
     """Compute attendance from one or more classroom photos.
- 
+
     Expected multipart form-data:
     - images: one or more classroom photo files
     - threshold: optional float similarity threshold (default 0.5)
     - debug: optional flag ('1'/'true'/'yes') to include diagnostics in the response
     - department, year, section: required, scope the roster + gallery
-<<<<<<< Updated upstream
- 
-    Returns the full attendance session: summary stats (including an unknown-
-    face count), the complete student roster with present/absent status, and
-    annotated classroom images.
- 
-    NOTE: this endpoint provisionally SAVES attendance for every student in the
-    roster (present from AI matches, absent for everyone else). Faculty review
-    happens client-side; corrections are submitted to
-    POST /api/attendance/update/, which overwrites these provisional records.
-    Attendance is only "final" once that review step completes (or is skipped).
-=======
 
     Returns the full attendance session: summary stats (including an unknown-
     face count and processing time), the complete student roster with present/absent status,
     and annotated classroom images.
->>>>>>> Stashed changes
     """
     start_time = time.perf_counter()
+    now = timezone.now()
 
     image_files = request.FILES.getlist('images')
- 
+
     if not image_files:
         return Response(
             {'error': 'images are required (field name "images")'},
             status=status.HTTP_400_BAD_REQUEST
         )
- 
+
     if len(image_files) > 5:
         return Response(
             {'error': 'Maximum 5 images allowed'},
             status=status.HTTP_400_BAD_REQUEST
         )
-<<<<<<< Updated upstream
- 
-=======
 
->>>>>>> Stashed changes
     try:
         threshold = float(request.data.get('threshold', 0.5))
     except Exception:
         threshold = 0.5
- 
+
     debug_mode = str(request.data.get('debug', '')).lower() in ('1', 'true', 'yes')
     diagnostics = {'num_detections': 0, 'faces': []} if debug_mode else None
-<<<<<<< Updated upstream
- 
-    department = request.data.get('department')
-    year = request.data.get('year')
-    section = request.data.get('section')
- 
-=======
 
     department = request.data.get('department')
     year = request.data.get('year')
     section = request.data.get('section')
 
->>>>>>> Stashed changes
     if not department or not year or not section:
         return Response(
             {'error': 'department, year and section are required'},
             status=status.HTTP_400_BAD_REQUEST
         )
-<<<<<<< Updated upstream
- 
-    try:
-        from .ai_wrapper import (
-            ImageProcessor, Detector, Embedder,
-            load_image_from_upload, extract_bbox, draw_detection,
-        )
-    except Exception as ex:
-        return Response(
-            {'error': 'failed to initialize ai_engine', 'detail': str(ex)},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
-        )
- 
-    # --- Full roster for this department/year/section (EVERY student, not just enrolled) ---
-    roster_students = list(
-        Student.objects.filter(department=department, year=year, section=section)
-    )
- 
-=======
 
     # Roster for department/year/section
     roster_students = list(
         Student.objects.filter(department=department, year=year, section=section)
     )
 
->>>>>>> Stashed changes
     if not roster_students:
         return Response(
             {'error': 'no students found for the given department/year/section'},
             status=status.HTTP_400_BAD_REQUEST
         )
-<<<<<<< Updated upstream
- 
-    # --- Build matching gallery from students who actually have enrolled embeddings ---
-=======
 
     # Build gallery in 1 SINGLE database query scoped to department/year/section
->>>>>>> Stashed changes
     embeddings = FaceEmbedding.objects.select_related('student').filter(
         student__department=department,
         student__year=year,
         student__section=section,
     )
-<<<<<<< Updated upstream
- 
-    numpy_gallery = []
-    for e in embeddings:
-        try:
-            vec = np.asarray(json.loads(e.embedding_vector), dtype=np.float32)
-            if vec.ndim != 1:
-                vec = vec.flatten()
-            norm = np.linalg.norm(vec)
-            if norm == 0:
-                continue
-            vec = vec / norm
-            numpy_gallery.append((e.student, vec))
-        except Exception:
-            continue
- 
-    if not numpy_gallery:
-=======
 
     gallery = []
     student_lookup = {}
@@ -263,33 +250,10 @@ def api_attendance(request):
             continue
 
     if not gallery:
->>>>>>> Stashed changes
         return Response({'error': 'no enrolled embeddings available'}, status=status.HTTP_400_BAD_REQUEST)
- 
+
     output_dir = os.path.join(settings.MEDIA_ROOT, "attendance_results")
     os.makedirs(output_dir, exist_ok=True)
-<<<<<<< Updated upstream
- 
-    detector = Detector()
-    embedder = Embedder()
- 
-    all_present_students = {}   # student_id (str) -> {similarity, student}
-    unknown_count = 0
-    annotated_images = []
-    count = 1
- 
-    try:
-        for image_file in image_files:
-            print("Image Processing:", count)
- 
-            image_array = load_image_from_upload(image_file)
-            annotated_image = image_array.copy()
-            image = ImageProcessor.load(image_array)
- 
-            detections, backend_faces = detector.detect(image)
-            sdk_embeddings = embedder.embed(detections, backend_faces)
- 
-=======
 
     # Use warm pre-loaded AI model instances & configured Matcher
     matcher = Matcher(AIEngineConfig(similarity_threshold=threshold))
@@ -299,11 +263,20 @@ def api_attendance(request):
     annotated_images = []
     count = 1
 
+    # Date string for structured filename
+    date_filename_str = now.strftime("%Y%m%d_%H%M%S")
+    clean_dept = "".join(c for c in str(department) if c.isalnum())
+    clean_year = "".join(c for c in str(year) if c.isalnum())
+    clean_sec = "".join(c for c in str(section) if c.isalnum())
+
     try:
         for image_file in image_files:
             print("Image Processing:", count)
 
             image_array = load_image_from_upload(image_file)
+            # Pre-scale oversized camera photos to max 1920px (1080p) while preserving aspect ratio
+            image_array = resize_image_max_dim(image_array, max_dim=1920)
+
             annotated_image = image_array.copy()
             # Fix: Convert RGB to BGR for AI model accuracy
             bgr_image = cv2.cvtColor(image_array, cv2.COLOR_RGB2BGR)
@@ -312,49 +285,15 @@ def api_attendance(request):
             detections, backend_faces = GLOBAL_DETECTOR.detect(image)
             sdk_embeddings = GLOBAL_EMBEDDER.embed(detections, backend_faces)
 
->>>>>>> Stashed changes
             if debug_mode and diagnostics is not None:
                 diagnostics['num_detections'] += len(detections)
- 
+
             for sdk_emb, det in zip(sdk_embeddings, detections):
-<<<<<<< Updated upstream
- 
-=======
->>>>>>> Stashed changes
                 try:
                     # Optimization: High-speed C++ matching via native SDK Matcher
                     result = matcher.match(sdk_emb, gallery)
                 except Exception as match_err:
                     continue
-<<<<<<< Updated upstream
- 
-                if q.ndim != 1:
-                    q = q.flatten()
- 
-                qnorm = np.linalg.norm(q)
-                if qnorm == 0:
-                    continue
-                q = q / qnorm
- 
-                best_score = -1.0
-                best_student = None
- 
-                for student_obj, mean_vec in numpy_gallery:
-                    if mean_vec.shape != q.shape:
-                        continue
-                    score = float(np.dot(q, mean_vec))
-                    if score > best_score:
-                        best_score = score
-                        best_student = student_obj
- 
-                matched = best_student is not None and best_score >= threshold
- 
-                if matched:
-                    label = f"{best_student.full_name} {best_score:.2f}"
-                else:
-                    label = f"Unknown {best_score:.2f}"
- 
-=======
 
                 matched = result.matched
                 best_score = float(result.similarity)
@@ -366,15 +305,14 @@ def api_attendance(request):
                     label = f"Unknown {best_score:.2f}"
                     unknown_count += 1
 
->>>>>>> Stashed changes
                 try:
                     bbox = extract_bbox(det)
                 except Exception:
                     bbox = None
- 
+
                 if bbox:
                     draw_detection(annotated_image, bbox, label, matched)
- 
+
                 if debug_mode and diagnostics is not None:
                     diagnostics['faces'].append({
                         'vector_len': len(sdk_emb.embedding.values),
@@ -382,13 +320,8 @@ def api_attendance(request):
                         'best_student_id': str(best_student.student_id) if best_student is not None else None,
                         'matched': matched,
                     })
-<<<<<<< Updated upstream
- 
-                if matched:
-=======
 
                 if matched and best_student:
->>>>>>> Stashed changes
                     student_id = str(best_student.student_id)
                     if (
                         student_id not in all_present_students
@@ -398,57 +331,36 @@ def api_attendance(request):
                             'similarity': best_score,
                             'student': best_student,
                         }
-<<<<<<< Updated upstream
-                else:
-                    # Unmatched face -> just tally it, no per-face detail returned.
-                    unknown_count += 1
- 
-            # save this image's annotated result
-=======
 
-            # Save annotated image result
->>>>>>> Stashed changes
-            filename = f"{uuid.uuid4().hex}.jpg"
+            # Draw bottom-right watermark with Dept, Year, Sec, and Date/Time
+            timestamp_watermark_str = now.strftime("%Y-%m-%d %H:%M:%S")
+            draw_image_watermark(annotated_image, department, year, section, timestamp_watermark_str)
+
+            # Option 1 Structured Filename: [Dept]_[Year]_[Section]_[YYYYMMDD]_[HHMMSS]_[PhotoNum].jpg
+            filename = f"{clean_dept}_{clean_year}_{clean_sec}_{date_filename_str}_{count}.jpg"
             filepath = os.path.join(output_dir, filename)
             cv2.imwrite(filepath, cv2.cvtColor(annotated_image, cv2.COLOR_RGB2BGR))
             annotated_images.append(
                 request.build_absolute_uri(f"{settings.MEDIA_URL}attendance_results/{filename}")
             )
-            print("Processed image", count)
+            print(f"Processed image {count}: {filename}")
             count += 1
-<<<<<<< Updated upstream
- 
-=======
 
->>>>>>> Stashed changes
     except Exception as ex:
         return Response(
             {'error': 'failed to process classroom image', 'detail': str(ex)},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
-<<<<<<< Updated upstream
- 
-    # --- Build the full attendance list for EVERY student in the roster ---
-    now = timezone.now()
-    attendance_rows = []
- 
-=======
 
     # Build full attendance list for EVERY student in the roster
-    now = timezone.now()
     attendance_rows = []
 
->>>>>>> Stashed changes
     for student in roster_students:
         student_id_str = str(student.student_id)
         match = all_present_students.get(student_id_str)
         is_present = match is not None
         similarity = round(float(match['similarity']), 4) if is_present else None
-<<<<<<< Updated upstream
- 
-=======
 
->>>>>>> Stashed changes
         attendance_rows.append({
             'student_id': student.student_id,
             'roll_number': student.roll_number,
@@ -459,11 +371,7 @@ def api_attendance(request):
             'status': 'present' if is_present else 'absent',
             'similarity': similarity,
         })
-<<<<<<< Updated upstream
- 
-=======
 
->>>>>>> Stashed changes
         # Provisional save — overwritten later by api_attendance_update if faculty edits.
         Attendance.objects.update_or_create(
             student=student,
@@ -474,17 +382,6 @@ def api_attendance(request):
                 'date': now,
             }
         )
-<<<<<<< Updated upstream
- 
-    # Required sort order: absent first, then present; within each group, by roll_number.
-    status_order = {'absent': 0, 'present': 1}
-    attendance_rows.sort(key=lambda r: (status_order[r['status']], r['roll_number']))
- 
-    total_students = len(roster_students)
-    present_count = sum(1 for r in attendance_rows if r['status'] == 'present')
-    absent_count = total_students - present_count
- 
-=======
 
     # Sort order: absent first, then present; within each group, by roll_number.
     status_order = {'absent': 0, 'present': 1}
@@ -496,23 +393,19 @@ def api_attendance(request):
 
     elapsed_seconds = round(time.perf_counter() - start_time, 2)
 
->>>>>>> Stashed changes
     resp = {
         'summary': {
             'total_students': total_students,
             'present': present_count,
             'absent': absent_count,
             'unknown': unknown_count,
-<<<<<<< Updated upstream
-=======
             'processing_time_seconds': elapsed_seconds,
->>>>>>> Stashed changes
         },
         'attendance': attendance_rows,
         'annotated_images': annotated_images,
         'processing_time_seconds': elapsed_seconds,
     }
- 
+
     if debug_mode and diagnostics is not None:
         resp['diagnostics'] = diagnostics
         resp['threshold'] = threshold
@@ -520,26 +413,15 @@ def api_attendance(request):
             {'student_id': p.person_id, 'num_embeddings': 1}
             for p in gallery
         ]
-<<<<<<< Updated upstream
- 
-    return Response(resp, status=status.HTTP_200_OK)
- 
- 
-=======
 
     return Response(resp, status=status.HTTP_200_OK)
 
 
->>>>>>> Stashed changes
 @csrf_exempt
 @api_view(['POST'])
 def api_attendance_update(request):
     """Apply manual attendance corrections after faculty review.
-<<<<<<< Updated upstream
- 
-=======
 
->>>>>>> Stashed changes
     Expected JSON body:
     {
         "attendance": [
@@ -547,16 +429,6 @@ def api_attendance_update(request):
             {"student_id": 18, "status": "absent"}
         ]
     }
-<<<<<<< Updated upstream
- 
-    Overwrites today's Attendance record for each listed student. Supports
-    toggling in either direction (present<->absent) with no restrictions, per
-    spec section 8. Manually-set records have `similarity` cleared to null,
-    since they no longer reflect an AI-scored match.
-    """
-    updates = request.data.get('attendance')
- 
-=======
 
     Overwrites today's Attendance record for each listed student. Supports
     toggling in either direction (present<->absent) with no restrictions.
@@ -564,22 +436,11 @@ def api_attendance_update(request):
     """
     updates = request.data.get('attendance')
 
->>>>>>> Stashed changes
     if not isinstance(updates, list) or not updates:
         return Response(
             {'error': 'attendance must be a non-empty list of {student_id, status}'},
             status=status.HTTP_400_BAD_REQUEST
         )
-<<<<<<< Updated upstream
- 
-    now = timezone.now()
-    valid_statuses = {'present', 'absent'}
- 
-    for item in updates:
-        student_id = item.get('student_id') if isinstance(item, dict) else None
-        item_status = item.get('status') if isinstance(item, dict) else None
- 
-=======
 
     now = timezone.now()
     valid_statuses = {'present', 'absent'}
@@ -588,17 +449,12 @@ def api_attendance_update(request):
         student_id = item.get('student_id') if isinstance(item, dict) else None
         item_status = item.get('status') if isinstance(item, dict) else None
 
->>>>>>> Stashed changes
         if student_id is None or item_status not in valid_statuses:
             return Response(
                 {'error': f'invalid attendance entry: {item}'},
                 status=status.HTTP_400_BAD_REQUEST
             )
-<<<<<<< Updated upstream
- 
-=======
 
->>>>>>> Stashed changes
         try:
             student = Student.objects.get(student_id=student_id)
         except Student.DoesNotExist:
@@ -606,11 +462,7 @@ def api_attendance_update(request):
                 {'error': f'student_id {student_id} not found'},
                 status=status.HTTP_400_BAD_REQUEST
             )
-<<<<<<< Updated upstream
- 
-=======
 
->>>>>>> Stashed changes
         Attendance.objects.update_or_create(
             student=student,
             date__date=now.date(),
@@ -620,17 +472,8 @@ def api_attendance_update(request):
                 'date': now,
             }
         )
-<<<<<<< Updated upstream
- 
-    return Response(
-        {'success': True, 'message': 'Attendance updated successfully.'},
-        status=status.HTTP_200_OK
-    )
- 
-=======
 
     return Response(
         {'success': True, 'message': 'Attendance updated successfully.'},
         status=status.HTTP_200_OK
     )
->>>>>>> Stashed changes
