@@ -21,10 +21,7 @@
         --cyan-wash: #e5f7fa;
         --amber: #d97706;
         --amber-wash: #fef3e2;
-<<<<<<< Updated upstream
-=======
         --purple: #7b1fa2;
->>>>>>> Stashed changes
         --red: #dc2626;
         --red-wash: #fdecec;
         --green: #15803d;
@@ -417,11 +414,7 @@
 
     .summary {
         display: grid;
-<<<<<<< Updated upstream
-        grid-template-columns: repeat(4, 1fr);
-=======
         grid-template-columns: repeat(5, 1fr);
->>>>>>> Stashed changes
         gap: 14px;
         margin-top: 26px;
     }
@@ -437,10 +430,7 @@
     .summary-card.is-present { border-left-color: var(--green); }
     .summary-card.is-absent { border-left-color: var(--red); }
     .summary-card.is-unknown { border-left-color: var(--amber); }
-<<<<<<< Updated upstream
-=======
     .summary-card.is-time { border-left-color: var(--purple); }
->>>>>>> Stashed changes
 
     .summary-card .number {
         font-family: 'IBM Plex Mono', monospace;
@@ -718,13 +708,10 @@
             <div class="number" id="unknownCount">0</div>
             <div class="label">Unknown Faces</div>
         </div>
-<<<<<<< Updated upstream
-=======
         <div class="summary-card is-time">
             <div class="number" id="timeCount">0s</div>
             <div class="label">Processing Speed</div>
         </div>
->>>>>>> Stashed changes
     </div>
 
     <!-- ANNOTATED IMAGES -->
@@ -762,8 +749,8 @@
 
 <script>
 
-const PROCESS_URL = "http://127.0.0.1:8000/api/attendance/";
-const UPDATE_URL = "http://127.0.0.1:8000/api/attendance/update/";
+const PROCESS_URL = "/api/attendance/";
+const UPDATE_URL = "/api/attendance/update/";
 
 const imageInput = document.getElementById("imageInput");
 const uploadBox = document.getElementById("uploadBox");
@@ -781,12 +768,6 @@ const saveCorrectionsBtn = document.getElementById("saveCorrectionsBtn");
 const resetBtn = document.getElementById("resetBtn");
 
 let selectedFiles = [];
-<<<<<<< Updated upstream
-// attendanceState: student_id -> row object with a mutable `status`.
-// `originalStatus` is kept so we can tell which rows were manually edited
-// and reset them back to the AI result on demand.
-=======
->>>>>>> Stashed changes
 let attendanceState = new Map();
 
 /* IMAGE SELECTION */
@@ -907,14 +888,6 @@ uploadBtn.addEventListener("click", async function () {
         const data = await response.json();
         console.log("Attendance API response:", data);
 
-<<<<<<< Updated upstream
-        renderSummary(data.summary);
-        renderAnnotatedImages(data.annotated_images || []);
-        renderAttendanceTable(data.attendance || []);
-
-        showStatus("✓ Attendance processed. Review results below before saving corrections.", "success");
-
-=======
         const procTime = data.summary?.processing_time_seconds ?? data.processing_time_seconds ?? 0;
 
         renderSummary(data.summary, procTime);
@@ -923,7 +896,6 @@ uploadBtn.addEventListener("click", async function () {
 
         showStatus(`✓ Attendance processed in ${procTime}s. Review results below before saving corrections.`, "success");
 
->>>>>>> Stashed changes
     } catch (error) {
         console.error("Attendance API error:", error);
         showStatus("✕ " + error.message, "error");
@@ -933,20 +905,13 @@ uploadBtn.addEventListener("click", async function () {
     uploadBtn.textContent = "Process Attendance";
 });
 
-<<<<<<< Updated upstream
-function renderSummary(summary) {
-=======
 function renderSummary(summary, procTime) {
->>>>>>> Stashed changes
     if (!summary) return;
     document.getElementById("totalCount").textContent = summary.total_students ?? 0;
     document.getElementById("presentCount").textContent = summary.present ?? 0;
     document.getElementById("absentCount").textContent = summary.absent ?? 0;
     document.getElementById("unknownCount").textContent = summary.unknown ?? 0;
-<<<<<<< Updated upstream
-=======
     document.getElementById("timeCount").textContent = (procTime || 0) + "s";
->>>>>>> Stashed changes
     document.getElementById("summary").classList.remove("hidden");
 }
 
@@ -968,11 +933,6 @@ function renderAnnotatedImages(images) {
 function renderAttendanceTable(rows) {
     if (rows.length === 0) return;
 
-<<<<<<< Updated upstream
-    // Backend already sorts absent-first / by roll number, but we re-sort
-    // defensively here since row order will change as corrections are made.
-=======
->>>>>>> Stashed changes
     rows.forEach(row => attendanceState.set(String(row.student_id), {
         ...row,
         originalStatus: row.status,
@@ -1091,10 +1051,6 @@ saveCorrectionsBtn.addEventListener("click", async function () {
             throw new Error(message);
         }
 
-<<<<<<< Updated upstream
-        // Corrections are now the source of truth — lock in as the new baseline.
-=======
->>>>>>> Stashed changes
         attendanceState.forEach(row => { row.originalStatus = row.status; });
         redrawAttendanceTable();
         showStatus("✓ Corrections saved successfully.", "success");

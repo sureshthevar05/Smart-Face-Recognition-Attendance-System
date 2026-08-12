@@ -1,11 +1,8 @@
 from django.urls import path
-<<<<<<< Updated upstream
-from .views import  api_enrollments, api_attendance,api_attendance_update
-=======
-from .views import api_enrollments, api_attendance, api_attendance_update
->>>>>>> Stashed changes
+from .views import index, api_enrollments, api_attendance, api_attendance_update
 
 urlpatterns = [
+    path("", index, name="index"),
     path(
         "api/enrollments/",
         api_enrollments,
@@ -16,15 +13,9 @@ urlpatterns = [
         api_attendance,
         name="api-attendance"
     ),
-<<<<<<< Updated upstream
-    path('api/attendance/update/', 
-        api_attendance_update, 
-        name='attendance-update')
-=======
     path(
         "api/attendance/update/",
         api_attendance_update,
         name="attendance-update"
     ),
->>>>>>> Stashed changes
 ]

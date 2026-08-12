@@ -9,6 +9,7 @@ os.environ["OPENBLAS_NUM_THREADS"] = cpu_count
 os.environ["NUMEXPR_NUM_THREADS"] = cpu_count
 
 from django.shortcuts import render, redirect
+from django.http import HttpResponse
 from django.views.decorators.csrf import csrf_exempt
 from .models import FaceEmbeddingQueue, Student, FaceEmbedding, Attendance
 
@@ -35,12 +36,22 @@ from ai_engine import Detector, Embedder, Matcher, ImageProcessor, AIEngineConfi
 from ai_engine.schemas import PersonProfile, EmbeddingVector
 
 # Load AI models ONCE at Django startup for maximum CPU performance & speed
-DETECTOR_CONFIG = AIEngineConfig(detector_size=(480, 480))
+DETECTOR_CONFIG = AIEngineConfig(detector_size=(384, 384))
 GLOBAL_DETECTOR = Detector(config=DETECTOR_CONFIG)
 GLOBAL_EMBEDDER = Embedder()
 
 
-def resize_image_max_dim(image_array, max_dim=1920):
+def index(request):
+    """Serve frontend.html directly at the root URL."""
+    html_path = os.path.join(settings.BASE_DIR, "frontend", "frontend.html")
+    try:
+        with open(html_path, "r", encoding="utf-8") as f:
+            return HttpResponse(f.read(), content_type="text/html")
+    except Exception as ex:
+        return HttpResponse(f"Error loading frontend.html: {ex}", status=500)
+
+
+def resize_image_max_dim(image_array, max_dim=1280):
     """Downscale image if width or height exceeds max_dim while preserving aspect ratio."""
     height, width = image_array.shape[:2]
     if max(height, width) > max_dim:
@@ -392,6 +403,7 @@ def api_attendance(request):
     absent_count = total_students - present_count
 
     elapsed_seconds = round(time.perf_counter() - start_time, 2)
+    print(f"Attendance processing completed in {elapsed_seconds}s")
 
     resp = {
         'summary': {
