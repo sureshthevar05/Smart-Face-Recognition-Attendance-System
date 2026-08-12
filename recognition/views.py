@@ -36,7 +36,7 @@ from ai_engine import Detector, Embedder, Matcher, ImageProcessor, AIEngineConfi
 from ai_engine.schemas import PersonProfile, EmbeddingVector
 
 # Load AI models ONCE at Django startup for maximum CPU performance & speed
-DETECTOR_CONFIG = AIEngineConfig(detector_size=(384, 384))
+DETECTOR_CONFIG = AIEngineConfig(detector_size=(480, 480))
 GLOBAL_DETECTOR = Detector(config=DETECTOR_CONFIG)
 GLOBAL_EMBEDDER = Embedder()
 
