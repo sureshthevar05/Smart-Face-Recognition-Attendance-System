@@ -1,10 +1,11 @@
+
 ## 1. Clone the backend repository
 
 Downloads the project from GitHub to your computer.
 
 ```bash
 git clone https://github.com/tbharathraj205/-Face-Recognition-SDK-backend
-```
+````
 
 ---
 
@@ -56,7 +57,6 @@ pip install django djangorestframework numpy opencv-python pillow
 
 ---
 
-
 ## 6. Create database migration files
 
 Generates migration files based on your Django models.
@@ -96,33 +96,23 @@ python manage.py createsuperuser
 Runs the backend locally.
 
 ```bash
-python manage.py runserver
+python manage.py runserver 0.0.0.0:8000
 ```
 
 ---
 
 ## 10. Open the application
 
-Once the server starts, open the following URL in your browser:
+Once the server starts, open the application using your **local/private IP address**.
 
-```
-http://127.0.0.1:8000
-```
----
-### 11. Open a new terminal and navigate to the frontend folder
+For example, if your local IP address is `192.168.1.100`:
 
-Keep the Django backend running in the first terminal. Open a **new terminal** and move to the `frontend` directory.
-
-```bash
-cd .\frontend\
+```text
+http://192.168.1.100:8000
 ```
 
----
-
-### 12. Start the frontend HTTP server
-
-Serves the frontend locally on **[http://localhost:5500/frontend.html](http://localhost:5500/frontend.html)**.
-
-```bash
-python -m http.server 5500
+> Replace `192.168.1.100` with the local/private IP address of the computer running the Django server.
+Find your private ip using this command
+```
+ipconfig
 ```

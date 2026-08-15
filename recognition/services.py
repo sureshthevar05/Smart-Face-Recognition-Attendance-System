@@ -70,3 +70,57 @@ def draw_detection(image, bbox, label, matched=True):
         2,
     )
     return image
+
+
+def resize_image_max_dim(image_array, max_dim=1280):
+    """Downscale image if width or height exceeds max_dim while preserving aspect ratio."""
+    height, width = image_array.shape[:2]
+    if max(height, width) > max_dim:
+        scale = max_dim / float(max(height, width))
+        new_width = int(width * scale)
+        new_height = int(height * scale)
+        return cv2.resize(image_array, (new_width, new_height), interpolation=cv2.INTER_AREA)
+    return image_array
+
+
+def draw_image_watermark(image, department, year, section, timestamp_str):
+    """Draw class details, department, section, and date/time on the bottom-right corner of the image."""
+    h, w = image.shape[:2]
+
+    line1 = f"Dept: {department} | Year: {year} | Sec: {section}"
+    line2 = f"Date: {timestamp_str}"
+
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    font_scale = max(0.45, min(w, h) / 1600.0)
+    thickness = max(1, int(font_scale * 2))
+
+    (w1, h1), _ = cv2.getTextSize(line1, font, font_scale, thickness)
+    (w2, h2), _ = cv2.getTextSize(line2, font, font_scale, thickness)
+
+    max_text_width = max(w1, w2)
+    total_height = h1 + h2 + 12
+
+    margin_x = 15
+    margin_y = 15
+
+    box_x1 = max(0, w - max_text_width - (margin_x * 2))
+    box_y1 = max(0, h - total_height - (margin_y * 2))
+    box_x2 = min(w, w - 5)
+    box_y2 = min(h, h - 5)
+
+    # Semi-transparent dark background box for maximum legibility
+    sub_img = image[box_y1:box_y2, box_x1:box_x2]
+    if sub_img.size > 0:
+        black_rect = np.zeros(sub_img.shape, dtype=np.uint8)
+        res = cv2.addWeighted(sub_img, 0.4, black_rect, 0.6, 0)
+        image[box_y1:box_y2, box_x1:box_x2] = res
+
+    text1_x = max(10, w - margin_x - w1)
+    text1_y = max(20, h - margin_y - h2 - 8)
+    text2_x = max(10, w - margin_x - w2)
+    text2_y = max(35, h - margin_y)
+
+    cv2.putText(image, line1, (text1_x, text1_y), font, font_scale, (255, 255, 255), thickness, cv2.LINE_AA)
+    cv2.putText(image, line2, (text2_x, text2_y), font, font_scale, (255, 255, 255), thickness, cv2.LINE_AA)
+
+    return image

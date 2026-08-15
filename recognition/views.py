@@ -29,7 +29,7 @@ import cv2
 import numpy as np
 
 # Supporting helper functions
-from .ai_wrapper import load_image_from_upload, extract_bbox, draw_detection
+from .services import load_image_from_upload, extract_bbox, draw_detection, resize_image_max_dim, draw_image_watermark
 
 # Direct Native SDK Core & Schemas (thread-safe, high-speed C++ matching)
 from ai_engine import Detector, Embedder, Matcher, ImageProcessor, AIEngineConfig
@@ -51,58 +51,6 @@ def index(request):
         return HttpResponse(f"Error loading frontend.html: {ex}", status=500)
 
 
-def resize_image_max_dim(image_array, max_dim=1280):
-    """Downscale image if width or height exceeds max_dim while preserving aspect ratio."""
-    height, width = image_array.shape[:2]
-    if max(height, width) > max_dim:
-        scale = max_dim / float(max(height, width))
-        new_width = int(width * scale)
-        new_height = int(height * scale)
-        return cv2.resize(image_array, (new_width, new_height), interpolation=cv2.INTER_AREA)
-    return image_array
-
-
-def draw_image_watermark(image, department, year, section, timestamp_str):
-    """Draw class details, department, section, and date/time on the bottom-right corner of the image."""
-    h, w = image.shape[:2]
-
-    line1 = f"Dept: {department} | Year: {year} | Sec: {section}"
-    line2 = f"Date: {timestamp_str}"
-
-    font = cv2.FONT_HERSHEY_SIMPLEX
-    font_scale = max(0.45, min(w, h) / 1600.0)
-    thickness = max(1, int(font_scale * 2))
-
-    (w1, h1), _ = cv2.getTextSize(line1, font, font_scale, thickness)
-    (w2, h2), _ = cv2.getTextSize(line2, font, font_scale, thickness)
-
-    max_text_width = max(w1, w2)
-    total_height = h1 + h2 + 12
-
-    margin_x = 15
-    margin_y = 15
-
-    box_x1 = max(0, w - max_text_width - (margin_x * 2))
-    box_y1 = max(0, h - total_height - (margin_y * 2))
-    box_x2 = min(w, w - 5)
-    box_y2 = min(h, h - 5)
-
-    # Semi-transparent dark background box for maximum legibility
-    sub_img = image[box_y1:box_y2, box_x1:box_x2]
-    if sub_img.size > 0:
-        black_rect = np.zeros(sub_img.shape, dtype=np.uint8)
-        res = cv2.addWeighted(sub_img, 0.4, black_rect, 0.6, 0)
-        image[box_y1:box_y2, box_x1:box_x2] = res
-
-    text1_x = max(10, w - margin_x - w1)
-    text1_y = max(20, h - margin_y - h2 - 8)
-    text2_x = max(10, w - margin_x - w2)
-    text2_y = max(35, h - margin_y)
-
-    cv2.putText(image, line1, (text1_x, text1_y), font, font_scale, (255, 255, 255), thickness, cv2.LINE_AA)
-    cv2.putText(image, line2, (text2_x, text2_y), font, font_scale, (255, 255, 255), thickness, cv2.LINE_AA)
-
-    return image
 
 
 @api_view(['POST'])
@@ -188,7 +136,8 @@ def api_attendance(request):
 
     Returns the full attendance session: summary stats (including an unknown-
     face count and processing time), the complete student roster with present/absent status,
-    and annotated classroom images.
+    annotated classroom images, and a per-call timing breakdown for every
+    ai_engine (Detector.detect / Embedder.embed / Matcher.match) invocation.
     """
     start_time = time.perf_counter()
     now = timezone.now()
@@ -274,6 +223,16 @@ def api_attendance(request):
     annotated_images = []
     count = 1
 
+    # --- Timing accumulators -------------------------------------------------
+    # Totals across the whole request, broken down by ai_engine call type.
+    timing_totals = {
+        'detect_seconds': 0.0,
+        'embed_seconds': 0.0,
+        'match_seconds': 0.0,
+    }
+    # Per-image breakdown, appended to as each classroom photo is processed.
+    per_image_timing = []
+
     # Date string for structured filename
     date_filename_str = now.strftime("%Y%m%d_%H%M%S")
     clean_dept = "".join(c for c in str(department) if c.isalnum())
@@ -283,6 +242,7 @@ def api_attendance(request):
     try:
         for image_file in image_files:
             print("Image Processing:", count)
+            image_start = time.perf_counter()
 
             image_array = load_image_from_upload(image_file)
             # Pre-scale oversized camera photos to max 1920px (1080p) while preserving aspect ratio
@@ -293,16 +253,37 @@ def api_attendance(request):
             bgr_image = cv2.cvtColor(image_array, cv2.COLOR_RGB2BGR)
             image = ImageProcessor.load(bgr_image)
 
+            # --- Timed: Detector.detect ---
+            t0 = time.perf_counter()
             detections, backend_faces = GLOBAL_DETECTOR.detect(image)
+            detect_seconds = time.perf_counter() - t0
+            timing_totals['detect_seconds'] += detect_seconds
+            print(f"  [timing] Detector.detect() image {count}: {detect_seconds:.4f}s "
+                  f"({len(detections)} face(s))")
+
+            # --- Timed: Embedder.embed ---
+            t0 = time.perf_counter()
             sdk_embeddings = GLOBAL_EMBEDDER.embed(detections, backend_faces)
+            embed_seconds = time.perf_counter() - t0
+            timing_totals['embed_seconds'] += embed_seconds
+            print(f"  [timing] Embedder.embed() image {count}: {embed_seconds:.4f}s "
+                  f"({len(sdk_embeddings)} embedding(s))")
 
             if debug_mode and diagnostics is not None:
                 diagnostics['num_detections'] += len(detections)
 
+            match_seconds_this_image = 0.0
+            match_calls_this_image = 0
+
             for sdk_emb, det in zip(sdk_embeddings, detections):
                 try:
-                    # Optimization: High-speed C++ matching via native SDK Matcher
+                    # --- Timed: Matcher.match (per face) ---
+                    t0 = time.perf_counter()
                     result = matcher.match(sdk_emb, gallery)
+                    match_call_seconds = time.perf_counter() - t0
+                    match_seconds_this_image += match_call_seconds
+                    match_calls_this_image += 1
+                    timing_totals['match_seconds'] += match_call_seconds
                 except Exception as match_err:
                     continue
 
@@ -330,6 +311,7 @@ def api_attendance(request):
                         'best_score': best_score,
                         'best_student_id': str(best_student.student_id) if best_student is not None else None,
                         'matched': matched,
+                        'match_seconds': round(match_call_seconds, 6),
                     })
 
                 if matched and best_student:
@@ -343,6 +325,9 @@ def api_attendance(request):
                             'student': best_student,
                         }
 
+            print(f"  [timing] Matcher.match() image {count}: "
+                  f"{match_seconds_this_image:.4f}s total across {match_calls_this_image} call(s)")
+
             # Draw bottom-right watermark with Dept, Year, Sec, and Date/Time
             timestamp_watermark_str = now.strftime("%Y-%m-%d %H:%M:%S")
             draw_image_watermark(annotated_image, department, year, section, timestamp_watermark_str)
@@ -354,7 +339,20 @@ def api_attendance(request):
             annotated_images.append(
                 request.build_absolute_uri(f"{settings.MEDIA_URL}attendance_results/{filename}")
             )
-            print(f"Processed image {count}: {filename}")
+
+            image_total_seconds = time.perf_counter() - image_start
+            per_image_timing.append({
+                'image_index': count,
+                'filename': filename,
+                'num_faces_detected': len(detections),
+                'detect_seconds': round(detect_seconds, 4),
+                'embed_seconds': round(embed_seconds, 4),
+                'match_seconds': round(match_seconds_this_image, 4),
+                'match_calls': match_calls_this_image,
+                'image_total_seconds': round(image_total_seconds, 4),
+            })
+
+            print(f"Processed image {count}: {filename} (total {image_total_seconds:.4f}s)")
             count += 1
 
     except Exception as ex:
@@ -403,7 +401,20 @@ def api_attendance(request):
     absent_count = total_students - present_count
 
     elapsed_seconds = round(time.perf_counter() - start_time, 2)
-    print(f"Attendance processing completed in {elapsed_seconds}s")
+
+    # Round the aggregated ai_engine timing totals for the response payload.
+    timing_totals_rounded = {k: round(v, 4) for k, v in timing_totals.items()}
+    ai_engine_seconds = round(
+        timing_totals['detect_seconds'] + timing_totals['embed_seconds'] + timing_totals['match_seconds'],
+        4
+    )
+    overhead_seconds = round(elapsed_seconds - ai_engine_seconds, 4)
+
+    print(f"Attendance processing completed in {elapsed_seconds}s "
+          f"(detect={timing_totals_rounded['detect_seconds']}s, "
+          f"embed={timing_totals_rounded['embed_seconds']}s, "
+          f"match={timing_totals_rounded['match_seconds']}s, "
+          f"other={overhead_seconds}s)")
 
     resp = {
         'summary': {
@@ -416,6 +427,17 @@ def api_attendance(request):
         'attendance': attendance_rows,
         'annotated_images': annotated_images,
         'processing_time_seconds': elapsed_seconds,
+        # Always-on high-level timing breakdown for each ai_engine call type,
+        # plus a per-image breakdown so slow photos are easy to spot.
+        'timing': {
+            'total_seconds': elapsed_seconds,
+            'ai_engine_seconds': ai_engine_seconds,
+            'other_seconds': overhead_seconds,
+            'detect_seconds': timing_totals_rounded['detect_seconds'],
+            'embed_seconds': timing_totals_rounded['embed_seconds'],
+            'match_seconds': timing_totals_rounded['match_seconds'],
+            'per_image': per_image_timing,
+        },
     }
 
     if debug_mode and diagnostics is not None:
