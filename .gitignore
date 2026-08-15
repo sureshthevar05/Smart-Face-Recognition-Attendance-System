@@ -6,3 +6,7 @@
 progress.md
 gallery/
 isolate_detect_timing.py
+
+# Ignore local SQLite database
+db.sqlite3
+*.sqlite3
