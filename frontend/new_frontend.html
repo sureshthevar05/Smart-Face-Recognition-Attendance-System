@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>API Tester - Phase 2</title>
+    <style>
+        body { font-family: sans-serif; padding: 20px; max-width: 800px; margin: auto; }
+        .section { border: 1px solid #ccc; padding: 15px; margin-bottom: 20px; border-radius: 5px; }
+        pre { background: #f4f4f4; padding: 10px; overflow-x: auto; max-height: 500px; }
+        input, button { margin: 5px 0; padding: 8px; }
+    </style>
+</head>
+<body>
+    <h1>HSFAS API Tester</h1>
+    <p>Use this page to test the Phase 2 backend APIs directly.</p>
+    
+    <div class="section">
+        <h3>1. Login API</h3>
+        <input type="text" id="emp_id" placeholder="Faculty ID (e.g. F101)"><br>
+        <input type="password" id="emp_pass" placeholder="Password"><br>
+        <button onclick="testLogin()">Login</button>
+    </div>
+
+    <div class="section">
+        <h3>2. Home Timetable API</h3>
+        <button onclick="testTimetable()">Get Today's Timetable</button>
+    </div>
+
+    <div class="section">
+        <h3>3. Process Attendance API</h3>
+        <input type="number" id="slot_id" placeholder="Timetable Slot ID (e.g. 1)"><br>
+        <input type="date" id="att_date" placeholder="Date (YYYY-MM-DD)"><br>
+        <input type="file" id="att_images" multiple accept="image/*"><br>
+        <button onclick="testAttendance()">Process Attendance</button>
+    </div>
+
+    <div class="section">
+        <h3>4. Attendance History API</h3>
+        <button onclick="testHistory()">Get History</button>
+    </div>
+
+    <div class="section">
+        <h3>Console Output</h3>
+        <pre id="output">Waiting for actions...</pre>
+    </div>
+
+    <script>
+        let currentFacultyId = null;
+
+        function logOutput(data) {
+            document.getElementById('output').textContent = JSON.stringify(data, null, 2);
+        }
+
+        async function testLogin() {
+            const id = document.getElementById('emp_id').value;
+            const pass = document.getElementById('emp_pass').value;
+            try {
+                const res = await fetch('/api/auth/login/', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: id, password: pass })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    currentFacultyId = data.faculty_id;
+                    // pre-fill date input with today for convenience
+                    document.getElementById('att_date').value = new Date().toISOString().split('T')[0];
+                }
+                logOutput(data);
+            } catch (err) { logOutput(err.message); }
+        }
+
+        async function testTimetable() {
+            if (!currentFacultyId) return alert("Please login first!");
+            try {
+                const res = await fetch(`/api/timetable/?faculty_id=${currentFacultyId}`);
+                const data = await res.json();
+                logOutput(data);
+            } catch (err) { logOutput(err.message); }
+        }
+
+        async function testAttendance() {
+            const slotId = document.getElementById('slot_id').value;
+            const date = document.getElementById('att_date').value;
+            const files = document.getElementById('att_images').files;
+            
+            if (!slotId || !date || files.length === 0) return alert("Fill all fields! (Slot ID, Date, and Images)");
+
+            const formData = new FormData();
+            formData.append("timetable_slot_id", slotId);
+            formData.append("date", date);
+            for(let i=0; i<files.length; i++) {
+                formData.append("images", files[i]);
+            }
+
+            document.getElementById('output').textContent = "Processing AI... this may take 15-30 seconds.";
+
+            try {
+                const res = await fetch('/api/attendance/', {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await res.json();
+                logOutput(data);
+            } catch (err) { logOutput(err.message); }
+        }
+
+        async function testHistory() {
+            if (!currentFacultyId) return alert("Please login first!");
+            try {
+                const res = await fetch(`/api/attendance/history/?faculty_id=${currentFacultyId}`);
+                const data = await res.json();
+                logOutput(data);
+            } catch (err) { logOutput(err.message); }
+        }
+    </script>
+</body>
+</html>

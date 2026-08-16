@@ -1,0 +1,15 @@
+# Ignore everything inside attendance_results
+/media/attendance_results/*
+
+# But keep the folder placeholder
+!/media/attendance_results/.gitkeep
+progress.md
+gallery/
+isolate_detect_timing.py
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+env/
+.env
