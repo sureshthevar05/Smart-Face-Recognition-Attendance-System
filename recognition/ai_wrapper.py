@@ -89,8 +89,11 @@ def load_image_from_upload(uploaded_file):
         raise ValueError("uploaded file is empty")
 
     try:
+        from PIL import ImageOps
         pil_image = PILImage.open(io.BytesIO(image_bytes))
         pil_image.load()
+        # Fix EXIF orientation so mobile photos aren't loaded sideways
+        pil_image = ImageOps.exif_transpose(pil_image)
         rgb_image = pil_image.convert("RGB")
         return np.array(rgb_image, dtype=np.uint8)
     except Exception as exc:
@@ -206,7 +209,7 @@ def extract_bbox(detection):
 def draw_detection(image, bbox, label, matched=True):
     """Draw bounding box and label on an image."""
     x1, y1, x2, y2 = bbox
-    color = (0, 255, 0) if matched else (255, 0, 0)
+    color = (0, 255, 0) if matched else (0, 0, 255)
     cv2.rectangle(image, (x1, y1), (x2, y2), color, 2)
     cv2.putText(image, label, (x1, max(20, y1 - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
     return image

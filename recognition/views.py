@@ -183,7 +183,7 @@ def api_timetable(request):
     if not date_str:
         date_str = timezone.localtime(timezone.now()).date().strftime("%Y-%m-%d")
 
-    semester = request.query_params.get('semester', 'Even 2025') # Defaulting for hackathon
+    semester = request.query_params.get('semester', 'Odd 2026') # Defaulting for hackathon
 
     if not faculty_id:
         return Response({'error': 'faculty_id is a required parameter'}, status=status.HTTP_400_BAD_REQUEST)
@@ -279,6 +279,13 @@ def api_attendance_history(request):
     history = []
     for s in sessions:
         t = s.timetable_slot
+        # Dynamically rebuild the URL using the current request host, in case the original was saved with 127.0.0.1
+        images = []
+        for img in s.images.all():
+            from urllib.parse import urlparse
+            path = urlparse(img.image_url).path
+            images.append(request.build_absolute_uri(path))
+
         history.append({
             'session_id': s.id,
             'course_code': t.course.course_code,
@@ -291,7 +298,7 @@ def api_attendance_history(request):
             'present': s.present_count,
             'absent': s.absent_count,
             'unknown': s.unknown_count,
-            'annotated_images': [img.image_url for img in s.images.all()]
+            'annotated_images': images
         })
 
     return Response(history, status=status.HTTP_200_OK)
@@ -471,6 +478,7 @@ def api_attendance(request):
 
     try:
         for image_file in image_files:
+            print(f"Processing image {count} / {len(image_files)}...")
             rgb_image = load_image_from_upload(image_file)
             bgr_image = cv2.cvtColor(rgb_image, cv2.COLOR_RGB2BGR)
             bgr_image = resize_image_max_dim(bgr_image, max_dim=1920)
@@ -597,6 +605,7 @@ def api_attendance(request):
     attendance_rows.sort(key=lambda r: (status_order[r['status']], r['roll_number']))
 
     elapsed_seconds = round(time.perf_counter() - start_time, 2)
+    print(f"Total processing time: {elapsed_seconds} seconds")
 
     resp = {
         'session_id': session.id,

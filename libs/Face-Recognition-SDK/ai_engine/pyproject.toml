@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai_engine"
+version = "0.1.1"
+description = "Reusable AI Face Recognition SDK"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+
+authors = [
+    { name = "Suresh Thevar" }
+]
+
+dependencies = [
+    "numpy",
+    "opencv-python",
+    "insightface",
+    "onnxruntime",
+]
+
+keywords = [
+    "face-recognition",
+    "computer-vision",
+    "insightface",
+    "opencv",
+    "ai",
+]
+
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+]
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["ai_engine*"]
+
