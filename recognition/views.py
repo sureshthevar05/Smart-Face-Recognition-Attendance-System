@@ -414,7 +414,7 @@ def api_attendance(request):
             )
 
     try:
-        threshold = float(request.data.get('threshold', 0.5))
+        threshold = float(request.data.get('threshold', 0.45))
     except Exception:
         threshold = 0.5
 
