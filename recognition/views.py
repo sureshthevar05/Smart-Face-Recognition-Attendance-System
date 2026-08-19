@@ -1,12 +1,24 @@
 import os
 import multiprocessing
+import onnxruntime as ort
 
 # Unlock all CPU cores for C++ ONNX Runtime and BLAS matrix multiplication
-cpu_count = str(multiprocessing.cpu_count())
-os.environ["OMP_NUM_THREADS"] = cpu_count
-os.environ["MKL_NUM_THREADS"] = cpu_count
-os.environ["OPENBLAS_NUM_THREADS"] = cpu_count
-os.environ["NUMEXPR_NUM_THREADS"] = cpu_count
+cpu_count_int = multiprocessing.cpu_count()
+cpu_count_str = str(cpu_count_int)
+os.environ["OMP_NUM_THREADS"] = cpu_count_str
+os.environ["MKL_NUM_THREADS"] = cpu_count_str
+os.environ["OPENBLAS_NUM_THREADS"] = cpu_count_str
+os.environ["NUMEXPR_NUM_THREADS"] = cpu_count_str
+
+# Enable ONNX C++ Graph Optimization Level (ORT_ENABLE_ALL) & Parallel Execution
+try:
+    default_so = ort.SessionOptions()
+    default_so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    default_so.execution_mode = ort.ExecutionMode.ORT_PARALLEL
+    default_so.intra_op_num_threads = cpu_count_int
+    default_so.inter_op_num_threads = cpu_count_int
+except Exception:
+    pass
 
 from django.shortcuts import render, redirect
 from django.http import HttpResponse
@@ -51,6 +63,58 @@ def index(request):
         return HttpResponse(f"Error loading frontend.html: {ex}", status=500)
 
 
+def resize_image_max_dim(image_array, max_dim=1920):
+    """Downscale image if width or height exceeds max_dim while preserving aspect ratio."""
+    height, width = image_array.shape[:2]
+    if max(height, width) > max_dim:
+        scale = max_dim / float(max(height, width))
+        new_width = int(width * scale)
+        new_height = int(height * scale)
+        return cv2.resize(image_array, (new_width, new_height), interpolation=cv2.INTER_AREA)
+    return image_array
+
+
+def draw_image_watermark(image, department, year, section, timestamp_str):
+    """Draw class details, department, section, and date/time on the bottom-right corner of the image."""
+    h, w = image.shape[:2]
+
+    line1 = f"Dept: {department} | Year: {year} | Sec: {section}"
+    line2 = f"Date: {timestamp_str}"
+
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    font_scale = max(0.45, min(w, h) / 1600.0)
+    thickness = max(1, int(font_scale * 2))
+
+    (w1, h1), _ = cv2.getTextSize(line1, font, font_scale, thickness)
+    (w2, h2), _ = cv2.getTextSize(line2, font, font_scale, thickness)
+
+    max_text_width = max(w1, w2)
+    total_height = h1 + h2 + 12
+
+    margin_x = 15
+    margin_y = 15
+
+    box_x1 = max(0, w - max_text_width - (margin_x * 2))
+    box_y1 = max(0, h - total_height - (margin_y * 2))
+    box_x2 = min(w, w - 5)
+    box_y2 = min(h, h - 5)
+
+    # Semi-transparent dark background box for maximum legibility
+    sub_img = image[box_y1:box_y2, box_x1:box_x2]
+    if sub_img.size > 0:
+        black_rect = np.zeros(sub_img.shape, dtype=np.uint8)
+        res = cv2.addWeighted(sub_img, 0.4, black_rect, 0.6, 0)
+        image[box_y1:box_y2, box_x1:box_x2] = res
+
+    text1_x = max(10, w - margin_x - w1)
+    text1_y = max(20, h - margin_y - h2 - 8)
+    text2_x = max(10, w - margin_x - w2)
+    text2_y = max(35, h - margin_y)
+
+    cv2.putText(image, line1, (text1_x, text1_y), font, font_scale, (255, 255, 255), thickness, cv2.LINE_AA)
+    cv2.putText(image, line2, (text2_x, text2_y), font, font_scale, (255, 255, 255), thickness, cv2.LINE_AA)
+
+    return image
 
 
 @api_view(['POST'])
@@ -242,15 +306,13 @@ def api_attendance(request):
     try:
         for image_file in image_files:
             print("Image Processing:", count)
-            image_start = time.perf_counter()
 
-            image_array = load_image_from_upload(image_file)
+            # Load uploaded image (RGB) and convert to BGR ONCE
+            rgb_image = load_image_from_upload(image_file)
+            bgr_image = cv2.cvtColor(rgb_image, cv2.COLOR_RGB2BGR)
+
             # Pre-scale oversized camera photos to max 1920px (1080p) while preserving aspect ratio
-            image_array = resize_image_max_dim(image_array, max_dim=1920)
-
-            annotated_image = image_array.copy()
-            # Fix: Convert RGB to BGR for AI model accuracy
-            bgr_image = cv2.cvtColor(image_array, cv2.COLOR_RGB2BGR)
+            bgr_image = resize_image_max_dim(bgr_image, max_dim=1920)
             image = ImageProcessor.load(bgr_image)
 
             # --- Timed: Detector.detect ---
@@ -303,7 +365,7 @@ def api_attendance(request):
                     bbox = None
 
                 if bbox:
-                    draw_detection(annotated_image, bbox, label, matched)
+                    draw_detection(bgr_image, bbox, label, matched)
 
                 if debug_mode and diagnostics is not None:
                     diagnostics['faces'].append({
@@ -330,12 +392,14 @@ def api_attendance(request):
 
             # Draw bottom-right watermark with Dept, Year, Sec, and Date/Time
             timestamp_watermark_str = now.strftime("%Y-%m-%d %H:%M:%S")
-            draw_image_watermark(annotated_image, department, year, section, timestamp_watermark_str)
+            draw_image_watermark(bgr_image, department, year, section, timestamp_watermark_str)
 
             # Option 1 Structured Filename: [Dept]_[Year]_[Section]_[YYYYMMDD]_[HHMMSS]_[PhotoNum].jpg
             filename = f"{clean_dept}_{clean_year}_{clean_sec}_{date_filename_str}_{count}.jpg"
             filepath = os.path.join(output_dir, filename)
-            cv2.imwrite(filepath, cv2.cvtColor(annotated_image, cv2.COLOR_RGB2BGR))
+
+            # Save BGR image directly with zero color re-conversions
+            cv2.imwrite(filepath, bgr_image)
             annotated_images.append(
                 request.build_absolute_uri(f"{settings.MEDIA_URL}attendance_results/{filename}")
             )

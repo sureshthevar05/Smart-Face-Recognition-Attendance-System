@@ -57,7 +57,8 @@ def extract_bbox(detection):
 def draw_detection(image, bbox, label, matched=True):
     """Draw a detection bounding box and label."""
     x1, y1, x2, y2 = bbox
-    color = (0, 255, 0) if matched else (255, 0, 0)
+    # Green (0, 255, 0) for matched students, Red (0, 0, 255) in BGR for unknown faces
+    color = (0, 255, 0) if matched else (0, 0, 255)
 
     cv2.rectangle(image, (x1, y1), (x2, y2), color, 2)
     cv2.putText(
