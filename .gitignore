@@ -13,3 +13,6 @@ __pycache__/
 venv/
 env/
 .env
+
+media/attendance_results/*
+!media/attendance_results/.gitkeep
