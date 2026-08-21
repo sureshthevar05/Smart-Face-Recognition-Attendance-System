@@ -1,5 +1,6 @@
 import os
 import multiprocessing
+import uuid
 import onnxruntime as ort
 from datetime import datetime
 
@@ -118,7 +119,8 @@ def api_login(request):
                 'success': True,
                 'faculty_id': faculty.employee_id,
                 'full_name': faculty.full_name,
-                'department': faculty.department
+                'department': faculty.department,
+                'gender': faculty.gender
             }, status=status.HTTP_200_OK)
         except Faculty.DoesNotExist:
             return Response({'error': 'Faculty ID not found in database'}, status=status.HTTP_404_NOT_FOUND)
@@ -417,12 +419,14 @@ def api_attendance(request):
     )
 
     gallery = []
+    python_gallery = []
     student_lookup = {}
     for e in embeddings:
         try:
             vec = np.array(json.loads(e.embedding_vector), dtype=float)
             student_id_str = str(e.student.student_id)
             student_lookup[student_id_str] = e.student
+            python_gallery.append({'person_id': student_id_str, 'vec': vec})
             gallery.append(
                 PersonProfile(
                     person_id=student_id_str,
@@ -442,6 +446,7 @@ def api_attendance(request):
     all_present_students = {}
     unknown_count = 0
     annotated_images = []
+    pending_review = []
     count = 1
 
     date_filename_str = now.strftime("%Y%m%d_%H%M%S")
@@ -455,6 +460,7 @@ def api_attendance(request):
             rgb_image = load_image_from_upload(image_file)
             bgr_image = cv2.cvtColor(rgb_image, cv2.COLOR_RGB2BGR)
             bgr_image = resize_image_max_dim(bgr_image, max_dim=1920)
+            clean_image = bgr_image.copy()
             image = ImageProcessor.load(bgr_image)
 
             detections, backend_faces = GLOBAL_DETECTOR.detect(image)
@@ -471,7 +477,40 @@ def api_attendance(request):
 
                 matched = result.matched
                 best_score = float(result.similarity)
-                best_student = student_lookup.get(result.person.person_id) if result.person else None
+                
+                # The SDK might return person_id as an integer, but our student_lookup keys are strings
+                best_student = None
+                if result.person:
+                    best_student = student_lookup.get(str(result.person.person_id))
+
+                # Fallback: if SDK returned None for person (suppressed due to low score)
+                if best_student is None and len(python_gallery) > 0:
+                    try:
+                        # Try to extract the raw vector from sdk_emb
+                        if hasattr(sdk_emb, 'embedding') and hasattr(sdk_emb.embedding, 'values'):
+                            emb_vec = np.array(sdk_emb.embedding.values)
+                        elif hasattr(sdk_emb, 'values'):
+                            emb_vec = np.array(sdk_emb.values)
+                        elif isinstance(sdk_emb, list) or isinstance(sdk_emb, np.ndarray):
+                            emb_vec = np.array(sdk_emb)
+                        else:
+                            # It's some opaque C++ object we can't read directly in python easily
+                            raise ValueError(f"Cannot parse sdk_emb type: {type(sdk_emb)}")
+                        
+                        max_sim = -1
+                        best_p_id = None
+                        for p in python_gallery:
+                            p_vec = p['vec']
+                            sim = np.dot(emb_vec, p_vec) / (np.linalg.norm(emb_vec) * np.linalg.norm(p_vec))
+                            if sim > max_sim:
+                                max_sim = sim
+                                best_p_id = p['person_id']
+                        if best_p_id:
+                            best_student = student_lookup.get(best_p_id)
+                            best_score = float(max_sim)
+                    except Exception as e:
+                        with open('debug_review.txt', 'a') as f:
+                            f.write(f"Fallback error: {e}\n")
 
                 if matched and best_student:
                     label = f"{best_student.full_name} {best_score:.2f}"
@@ -483,9 +522,38 @@ def api_attendance(request):
                     bbox = extract_bbox(det)
                 except Exception:
                     bbox = None
-
+    
                 if bbox:
                     draw_detection(bgr_image, bbox, label, matched)
+
+                    # Intercept high-confidence unknowns for manual review
+                    if not matched and best_student and best_score >= 0.3:
+                        x1, y1, x2, y2 = bbox
+                        h, w = bgr_image.shape[:2]
+                        
+                        # Expand bounding box by 30% for better context
+                        box_w, box_h = x2 - x1, y2 - y1
+                        expand_w, expand_h = int(box_w * 0.3), int(box_h * 0.3)
+                        
+                        nx1 = max(0, x1 - expand_w)
+                        ny1 = max(0, y1 - expand_h)
+                        nx2 = min(w, x2 + expand_w)
+                        ny2 = min(h, y2 + expand_h)
+                        
+                        if nx2 > nx1 and ny2 > ny1:
+                            # Use clean_image to avoid annotated boxes on the face crop
+                            face_crop = clean_image[ny1:ny2, nx1:nx2]
+                            crop_filename = f"{clean_dept}_{clean_year}_{clean_sec}_crop_{uuid.uuid4().hex[:8]}.jpg"
+                            crop_filepath = os.path.join(output_dir, crop_filename)
+                            cv2.imwrite(crop_filepath, face_crop)
+                            
+                            pending_review.append({
+                                'id': str(uuid.uuid4()),
+                                'student_id': best_student.student_id,
+                                'display_name': best_student.full_name,
+                                'similarity': round(best_score * 100, 1),
+                                'image_url': request.build_absolute_uri(f"{settings.MEDIA_URL}attendance_results/{crop_filename}")
+                            })
 
                 if matched and best_student:
                     student_id = str(best_student.student_id)
@@ -512,6 +580,25 @@ def api_attendance(request):
 
     except Exception as ex:
         return Response({'error': 'failed to process classroom image', 'detail': str(ex)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # Filter pending review list to remove students who were marked present in other images
+    final_pending_review = []
+    for pr in pending_review:
+        student_id_str = str(pr['student_id'])
+        if student_id_str not in all_present_students:
+            final_pending_review.append(pr)
+        else:
+            # Delete the unneeded cropped image to save disk space
+            try:
+                # Extracts the filename from the URL e.g. .../media/attendance_results/xyz.jpg
+                filename = pr['image_url'].split('/')[-1]
+                filepath = os.path.join(output_dir, filename)
+                if os.path.exists(filepath):
+                    os.remove(filepath)
+            except Exception:
+                pass
+    
+    pending_review = final_pending_review
 
     total_students = len(roster_students)
     present_count = len(all_present_students)
@@ -591,6 +678,7 @@ def api_attendance(request):
         },
         'attendance': attendance_rows,
         'annotated_images': annotated_images,
+        'pending_review': pending_review,
     }
 
     return Response(resp, status=status.HTTP_200_OK)
