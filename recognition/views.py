@@ -667,6 +667,9 @@ def api_attendance(request):
     elapsed_seconds = round(time.perf_counter() - start_time, 2)
     print(f"Total processing time: {elapsed_seconds} seconds")
 
+    session.processing_time_seconds = elapsed_seconds
+    session.save()
+
     resp = {
         'session_id': session.id,
         'summary': {
@@ -737,3 +740,136 @@ def api_attendance_update(request):
         {'success': True, 'message': 'Attendance updated successfully.'},
         status=status.HTTP_200_OK
     )
+
+from django.db.models import Sum, Count, Q, ExpressionWrapper, FloatField
+from datetime import timedelta
+from django.utils import timezone
+
+@api_view(["GET"])
+def api_reports(request):
+    """Generates insights and reports data for a faculty member."""
+    faculty_id = request.query_params.get("faculty_id")
+    days_param = int(request.query_params.get("days", 30))
+    
+    if not faculty_id:
+        return Response({"error": "faculty_id is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+    now = timezone.now()
+    current_period_start = (now - timedelta(days=days_param)).date()
+    previous_period_start = (now - timedelta(days=days_param * 2)).date()
+
+    sessions = AttendanceSession.objects.filter(
+        timetable_slot__faculty__employee_id=faculty_id,
+        status="Completed"
+    )
+    
+    current_sessions = sessions.filter(date__gte=current_period_start, date__lte=now.date())
+    previous_sessions = sessions.filter(date__gte=previous_period_start, date__lt=current_period_start)
+
+    def calc_metrics(qs):
+        agg = qs.aggregate(
+            total_sessions=Count("id"),
+            total_present=Sum("present_count"),
+            total_students=Sum("total_students"),
+            total_processing_time=Sum("processing_time_seconds")
+        )
+        total_sessions = agg["total_sessions"] or 0
+        total_present = agg["total_present"] or 0
+        total_students = agg["total_students"] or 0
+        processing_time = agg["total_processing_time"] or 0.0
+        
+        overall_attendance = (total_present / total_students * 100) if total_students > 0 else 0
+        manual_time = total_present * 6 
+        time_saved = manual_time - processing_time if (manual_time - processing_time) > 0 else 0
+        
+        return {
+            "total_sessions": total_sessions,
+            "overall_attendance": overall_attendance,
+            "processing_time": processing_time,
+            "time_saved": time_saved,
+            "manual_time": manual_time
+        }
+
+    current_metrics = calc_metrics(current_sessions)
+    previous_metrics = calc_metrics(previous_sessions)
+
+    def get_change(curr, prev):
+        if prev == 0:
+            return 100.0 if curr > 0 else 0.0
+        return ((curr - prev) / prev) * 100.0
+
+    key_insights = {
+        "time_saved": {
+            "value_seconds": current_metrics["time_saved"],
+            "trend": get_change(current_metrics["time_saved"], previous_metrics["time_saved"])
+        },
+        "processing_time": {
+            "value_seconds": current_metrics["processing_time"],
+            "trend": get_change(current_metrics["processing_time"], previous_metrics["processing_time"])
+        },
+        "overall_attendance": {
+            "value_percentage": current_metrics["overall_attendance"],
+            "trend": current_metrics["overall_attendance"] - previous_metrics["overall_attendance"]
+        },
+        "total_sessions": {
+            "value": current_metrics["total_sessions"],
+            "trend": get_change(current_metrics["total_sessions"], previous_metrics["total_sessions"])
+        },
+        "manual_time": {
+            "value_seconds": current_metrics["manual_time"]
+        }
+    }
+
+    chart_data = []
+    daily_stats = current_sessions.values("date").annotate(
+        manual=ExpressionWrapper(Sum("present_count") * 6, output_field=FloatField()),
+        app=Sum("processing_time_seconds")
+    ).order_by("date")
+    
+    for stat in daily_stats:
+        chart_data.append({
+            "date": stat["date"].strftime("%b %d"),
+            "manual_time": stat["manual"],
+            "app_time": stat["app"]
+        })
+
+    at_risk_students = []
+    student_stats = Attendance.objects.filter(
+        session__in=sessions
+    ).values(
+        "student__student_id", "student__roll_number", "student__full_name", "student__section", 
+        "session__timetable_slot__target_year", "session__timetable_slot__target_department",
+        "session__timetable_slot__course__course_code", "session__timetable_slot__course__course_name"
+    ).annotate(
+        total_classes=Count("attendance_id"),
+        classes_present=Count("attendance_id", filter=Q(present=True))
+    )
+    
+    for stat in student_stats:
+        attendance_pct = (stat["classes_present"] / stat["total_classes"] * 100) if stat["total_classes"] > 0 else 0
+        if attendance_pct < 75.0:
+            course_code = stat['session__timetable_slot__course__course_code']
+            course_name = stat['session__timetable_slot__course__course_name']
+            year = stat['session__timetable_slot__target_year']
+            dept = stat['session__timetable_slot__target_department']
+            section = stat['student__section']
+            class_name = f"{course_code} - {course_name} ({year} {dept}-{section})"
+            at_risk_students.append({
+                "student_id": stat["student__student_id"],
+                "roll_number": stat["student__roll_number"],
+                "name": stat["student__full_name"],
+                "class_group": class_name,
+                "section": stat["student__section"],
+                "attendance": attendance_pct
+            })
+            
+    at_risk_students.sort(key=lambda x: (x["class_group"], x["attendance"]))
+
+    response_data = {
+        "insights": key_insights,
+        "chart_data": chart_data,
+        "at_risk_students": at_risk_students
+    }
+
+    return Response(response_data, status=status.HTTP_200_OK)
+

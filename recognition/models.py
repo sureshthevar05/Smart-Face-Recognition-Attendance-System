@@ -172,6 +172,7 @@ class AttendanceSession(models.Model):
     present_count = models.IntegerField(default=0)
     absent_count = models.IntegerField(default=0)
     unknown_count = models.IntegerField(default=0)
+    processing_time_seconds = models.FloatField(default=0.0)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
