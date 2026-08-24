@@ -1,4 +1,4 @@
-from django.db import models
+﻿from django.db import models
 
 
 class Student(models.Model):
@@ -117,6 +117,7 @@ class Faculty(models.Model):
     department = models.CharField(max_length=100)
     email = models.EmailField(unique=True)
     gender = models.CharField(max_length=10, null=True, blank=True)
+    is_admin = models.BooleanField(default=False)
 
     def __str__(self):
         return self.full_name

@@ -1,4 +1,4 @@
-import os
+﻿import os
 import multiprocessing
 import uuid
 import onnxruntime as ort
@@ -120,7 +120,8 @@ def api_login(request):
                 'faculty_id': faculty.employee_id,
                 'full_name': faculty.full_name,
                 'department': faculty.department,
-                'gender': faculty.gender
+                'gender': faculty.gender,
+                'is_admin': faculty.is_admin
             }, status=status.HTTP_200_OK)
         except Faculty.DoesNotExist:
             return Response({'error': 'Faculty ID not found in database'}, status=status.HTTP_404_NOT_FOUND)
@@ -219,80 +220,42 @@ def api_timetable(request):
     return Response(response_data, status=status.HTTP_200_OK)
 
 
-@api_view(['GET'])
-def api_attendance_history(request):
-    """Returns past attendance records for a faculty member."""
-    faculty_id = request.query_params.get('faculty_id')
-    
-    if not faculty_id:
-        return Response({'error': 'faculty_id is required'}, status=status.HTTP_400_BAD_REQUEST)
-
-    # Filter sessions by faculty
-    sessions = AttendanceSession.objects.filter(
-        timetable_slot__faculty__employee_id=faculty_id
-    ).select_related('timetable_slot__course', 'timetable_slot__period').prefetch_related('images').order_by('-date', 'timetable_slot__period__period_number')
-
-    history = []
-    for s in sessions:
-        t = s.timetable_slot
-        # Dynamically rebuild the URL using the current request host, in case the original was saved with 127.0.0.1
-        images = []
-        for img in s.images.all():
-            from urllib.parse import urlparse
-            path = urlparse(img.image_url).path
-            images.append(request.build_absolute_uri(path))
-
-        # Fetch detailed attendance records for this session
-        records = Attendance.objects.filter(session=s).select_related('student')
-        attendance_list = []
-        for r in records:
-            attendance_list.append({
-                'student_id': r.student.student_id,
-                'roll_number': r.student.roll_number,
-                'display_name': r.student.full_name,
-                'department': r.student.department,
-                'year': r.student.year,
-                'section': r.student.section,
-                'status': 'present' if r.present else 'absent',
-                'similarity': r.similarity,
-            })
-            
-        status_order = {'absent': 0, 'present': 1}
-        attendance_list.sort(key=lambda r: (status_order[r['status']], r['roll_number']))
-
-        history.append({
-            'session_id': s.id,
-            'course_code': t.course.course_code,
-            'course_name': t.course.course_name,
-            'class_group': f"{t.target_department} {t.target_year} {t.target_section}",
-            'date': s.date.strftime("%d %b %Y"),
-            'time': f"{t.period.start_time.strftime('%I:%M %p')} - {t.period.end_time.strftime('%I:%M %p')}",
-            'status': s.status,
-            'total_students': s.total_students,
-            'present': s.present_count,
-            'absent': s.absent_count,
-            'unknown': s.unknown_count,
-            'annotated_images': images,
-            'attendance': attendance_list
-        })
-
-    return Response(history, status=status.HTTP_200_OK)
-
-
 # --- ORIGINAL APIs ---
+
+import os
+from django.conf import settings
 
 @api_view(['POST'])
 @parser_classes([MultiPartParser, FormParser])
 def api_enrollments(request):
-    """Enroll a student by roll_number with 1-5 images. Stores embeddings in FaceEmbedding."""
+    """Enroll a student and save images to gallery. Stores embeddings in FaceEmbedding."""
     roll_number = request.data.get('roll_number')
-    if not roll_number:
-        return Response({'error': 'roll_number is required'}, status=status.HTTP_400_BAD_REQUEST)
+    department = request.data.get('department')
+    year = request.data.get('year')
+    section = request.data.get('section')
+    full_name = request.data.get('full_name')
 
-    try:
-        student = Student.objects.get(roll_number=roll_number)
-    except Student.DoesNotExist:
-        return Response({'error': 'student not found'}, status=status.HTTP_404_NOT_FOUND)
+    if not all([roll_number, department, year, section, full_name]):
+        return Response({'error': 'roll_number, department, year, section, and full_name are required'}, status=status.HTTP_400_BAD_REQUEST)
+
+    # Get or create student
+    student, created = Student.objects.get_or_create(
+        roll_number=roll_number,
+        defaults={
+            'full_name': full_name,
+            'department': department,
+            'year': year,
+            'section': section,
+            'email': f"{roll_number.lower()}@student.hits.edu",
+            'user_id': roll_number
+        }
+    )
+    if not created:
+        student.full_name = full_name
+        student.department = department
+        student.year = year
+        student.section = section
+        student.save()
 
     images = request.FILES.getlist('images')
     if not images:
@@ -300,28 +263,41 @@ def api_enrollments(request):
     if len(images) > 5:
         return Response({'error': 'Maximum 5 images allowed'}, status=status.HTTP_400_BAD_REQUEST)
 
+    class_name = f"{department} {year} {section}"
+    gallery_path = os.path.join(settings.BASE_DIR, 'gallery', class_name, roll_number)
+    os.makedirs(gallery_path, exist_ok=True)
+
     vectors = []
-    for img in images:
+    for idx, img in enumerate(images, start=1):
         try:
+            # Save image to file system
+            file_extension = img.name.split('.')[-1] if '.' in img.name else 'jpg'
+            file_name = f"img{idx}.{file_extension}"
+            file_path = os.path.join(gallery_path, file_name)
+            
+            with open(file_path, 'wb+') as destination:
+                for chunk in img.chunks():
+                    destination.write(chunk)
+
+            # Important: Reset file pointer after reading it for saving
+            img.seek(0)
+
             image_array = load_image_from_upload(img)
-            # Pre-scale oversized camera photos to max 1920px (1080p) while preserving aspect ratio
             image_array = resize_image_max_dim(image_array, max_dim=1920)
-            # Fix: Convert RGB to BGR for AI model accuracy
             bgr_image = cv2.cvtColor(image_array, cv2.COLOR_RGB2BGR)
             image = ImageProcessor.load(bgr_image)
             detections, backend_faces = GLOBAL_DETECTOR.detect(image)
 
-            # Fix: Enforce exactly 1 face for individual student enrollment
             if len(detections) != 1:
                 return Response(
-                    {'error': f'Exactly one face must be present for enrollment, found {len(detections)}.'},
+                    {'error': f'Exactly one face must be present for enrollment in {file_name}, found {len(detections)}.'},
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
             sdk_embeddings = GLOBAL_EMBEDDER.embed(detections, backend_faces)
             vectors.append(sdk_embeddings[0].embedding.values)
         except Exception as ex:
-            return Response({'error': 'processing failed for an image', 'detail': str(ex)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return Response({'error': f'processing failed for an image ({file_name})', 'detail': str(ex)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     if not vectors:
         return Response({'error': 'no valid face embeddings were generated'}, status=status.HTTP_400_BAD_REQUEST)
@@ -336,7 +312,6 @@ def api_enrollments(request):
     except Exception as ex:
         return Response({'error': 'failed to aggregate embeddings', 'detail': str(ex)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # Replace previous embeddings for this student with a single aggregated profile
     FaceEmbedding.objects.filter(student=student).delete()
     fe = FaceEmbedding.objects.create(student=student, embedding_vector=json.dumps(vec_list))
 
@@ -745,6 +720,66 @@ from django.db.models import Sum, Count, Q, ExpressionWrapper, FloatField
 from datetime import timedelta
 from django.utils import timezone
 
+
+@api_view(['GET'])
+def api_attendance_history(request):
+    """Returns past attendance records. If no faculty_id provided, acts like admin (all)."""
+    faculty_id = request.query_params.get('faculty_id')
+    
+    # Filter sessions by faculty
+    sessions = AttendanceSession.objects.all().select_related('timetable_slot__course', 'timetable_slot__period', 'timetable_slot__faculty').prefetch_related('images').order_by('-date', 'timetable_slot__period__period_number')
+    
+    if faculty_id:
+        sessions = sessions.filter(timetable_slot__faculty__employee_id=faculty_id)
+
+    sessions = sessions[:50] # limit to last 50 for admin
+
+    history = []
+    for s in sessions:
+        t = s.timetable_slot
+        images = []
+        for img in s.images.all():
+            from urllib.parse import urlparse
+            path = urlparse(img.image_url).path
+            images.append(request.build_absolute_uri(path))
+
+        records = Attendance.objects.filter(session=s).select_related('student')
+        attendance_list = []
+        for r in records:
+            attendance_list.append({
+                'student_id': r.student.student_id,
+                'roll_number': r.student.roll_number,
+                'display_name': r.student.full_name,
+                'department': r.student.department,
+                'year': r.student.year,
+                'section': r.student.section,
+                'status': 'present' if r.present else 'absent'
+            })
+
+        history.append({
+            'session_id': s.id,
+            'date': s.date.strftime('%d %b %Y'),
+            'time': f"{t.period.start_time.strftime('%I:%M %p')} - {t.period.end_time.strftime('%I:%M %p')}",
+            'status': s.status,
+            'class_group': f"{t.target_department} {t.target_year} {t.target_section}",
+            'course_code': t.course.course_code,
+            'course_name': t.course.course_name,
+            'period_number': t.period.period_number,
+            'target_department': t.target_department,
+            'target_year': t.target_year,
+            'target_section': t.target_section,
+            'faculty_name': t.faculty.full_name,
+            'total_students': s.total_students,
+            'present': s.present_count,
+            'absent': s.absent_count,
+            'unknown': s.unknown_count,
+            'annotated_images': images,
+            'attendance': attendance_list
+        })
+
+    return Response(history, status=status.HTTP_200_OK)
+
+
 @api_view(["GET"])
 def api_reports(request):
     """Generates insights and reports data for a faculty member."""
@@ -872,4 +907,108 @@ def api_reports(request):
     }
 
     return Response(response_data, status=status.HTTP_200_OK)
+
+
+
+@api_view(['POST'])
+def api_timetable_assign(request):
+    """Assign a timetable slot to a faculty."""
+    faculty_id = request.data.get('faculty_id')
+    course_code = request.data.get('course_code')
+    day_of_week = request.data.get('day_of_week')
+    period_number = request.data.get('period_number')
+    target_department = request.data.get('target_department')
+    target_year = request.data.get('target_year')
+    target_section = request.data.get('target_section')
+    semester = request.data.get('semester', 'Unknown')
+
+    if not all([faculty_id, course_code, day_of_week, period_number, target_department, target_year, target_section]):
+        return Response({'error': 'Missing required fields'}, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        faculty = Faculty.objects.get(employee_id=faculty_id)
+        course = Course.objects.get(course_code=course_code)
+        period = PeriodTime.objects.get(period_number=period_number)
+    except Exception as e:
+        return Response({'error': str(e)}, status=status.HTTP_404_NOT_FOUND)
+
+    try:
+        timetable = Timetable.objects.create(
+            faculty=faculty,
+            course=course,
+            day_of_week=day_of_week,
+            period=period,
+            target_department=target_department,
+            target_year=target_year,
+            target_section=target_section,
+            semester=semester
+        )
+        return Response({'success': True, 'timetable_id': timetable.id}, status=status.HTTP_201_CREATED)
+    except Exception as e:
+        return Response({'error': 'Could not create timetable mapping', 'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['GET'])
+def api_metadata(request):
+    """Return faculties, courses, and periods for the admin dashboard dropdowns."""
+    faculties = list(Faculty.objects.values('employee_id', 'full_name', 'department'))
+    courses = list(Course.objects.values('course_code', 'course_name', 'department', 'year'))
+    periods = list(PeriodTime.objects.values('period_number', 'start_time', 'end_time'))
+    
+    return Response({
+        'faculties': faculties,
+        'courses': courses,
+        'periods': periods
+    }, status=status.HTTP_200_OK)
+
+
+
+@api_view(['GET'])
+def api_admin_analytics(request):
+    """Generates global analytics for the admin dashboard."""
+    from django.db.models import Sum, Count
+    
+    sessions = AttendanceSession.objects.filter(status='Completed')
+    
+    agg = sessions.aggregate(
+        total_sessions=Count('id'),
+        total_present=Sum('present_count'),
+        total_students=Sum('total_students'),
+        total_processing_time=Sum('processing_time_seconds')
+    )
+    
+    total_sessions = agg['total_sessions'] or 0
+    total_present = agg['total_present'] or 0
+    total_students = agg['total_students'] or 0
+    processing_time = agg['total_processing_time'] or 0.0
+    
+    overall_attendance = (total_present / total_students * 100) if total_students > 0 else 0
+    manual_time = total_present * 6 
+    time_saved = manual_time - processing_time if (manual_time - processing_time) > 0 else 0
+    
+    # Department-wise analytics
+    dept_stats = sessions.values('timetable_slot__target_department').annotate(
+        dept_present=Sum('present_count'),
+        dept_total=Sum('total_students')
+    )
+    
+    department_metrics = []
+    for stat in dept_stats:
+        dept_name = stat['timetable_slot__target_department']
+        d_present = stat['dept_present'] or 0
+        d_total = stat['dept_total'] or 0
+        pct = (d_present / d_total * 100) if d_total > 0 else 0
+        department_metrics.append({
+            'department': dept_name,
+            'attendance_pct': round(pct, 1)
+        })
+        
+    return Response({
+        'overall_attendance': round(overall_attendance, 1),
+        'total_sessions': total_sessions,
+        'time_saved_seconds': time_saved,
+        'department_metrics': department_metrics
+    }, status=status.HTTP_200_OK)
+
+
 
