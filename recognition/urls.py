@@ -1,4 +1,6 @@
 ﻿from django.urls import path
+from rest_framework_simplejwt.views import TokenRefreshView
+from . import views
 from .views import (
     index, 
     new_index,
@@ -18,6 +20,9 @@ urlpatterns = [
     path("", index, name="index"),
     path("test/", new_index, name="test-index"),
     path("api/auth/login/", api_login, name="api-login"),
+    path("api/auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+    path("api/auth/request-otp/", views.api_request_otp, name="api-request-otp"),
+    path("api/auth/verify-otp/", views.api_verify_otp, name="api-verify-otp"),
     path("api/timetable/", api_timetable, name="api-timetable"),
     path("api/timetable/assign/", api_timetable_assign, name="api-timetable-assign"),
     path("api/metadata/", api_metadata, name="api-metadata"),
@@ -28,4 +33,6 @@ urlpatterns = [
     path("api/attendance/", api_attendance, name="api-attendance"),
     path("api/attendance/update/", api_attendance_update, name="attendance-update"),
 ]
+
+
 

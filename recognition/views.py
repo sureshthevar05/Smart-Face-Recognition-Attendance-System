@@ -1,4 +1,4 @@
-﻿import os
+import os
 import multiprocessing
 import uuid
 import onnxruntime as ort
@@ -32,7 +32,7 @@ from .models import (
 )
 
 # DRF imports
-from rest_framework.decorators import api_view, parser_classes
+from rest_framework.decorators import api_view, parser_classes, permission_classes
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.response import Response
 from rest_framework import status
@@ -40,6 +40,13 @@ from rest_framework import status
 import json
 import time
 from django.utils import timezone
+
+from django.contrib.auth import authenticate
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework.permissions import IsAuthenticated, AllowAny
+from .models import PasswordResetOTP
+import random
+
 from django.conf import settings
 
 import uuid
@@ -91,8 +98,8 @@ def new_index(request):
 
 @csrf_exempt
 @api_view(['POST'])
+@permission_classes([AllowAny])
 def api_login(request):
-    """Mock login using Faculty ID for both username and password."""
     import json
     try:
         if request.content_type == 'application/json':
@@ -102,32 +109,39 @@ def api_login(request):
         else:
             username = request.data.get('username', '')
             password = request.data.get('password', '')
+    except Exception:
+        username = request.data.get('username', '')
+        password = request.data.get('password', '')
 
-        # Fallback for "employee_id" if frontend sends that instead of username
-        if not username:
-            username = request.data.get('employee_id', '')
+    if not username:
+        username = request.data.get('employee_id', '')
 
-        if not username or not password:
-            return Response({'error': 'Username and password required'}, status=status.HTTP_400_BAD_REQUEST)
+    if not username or not password:
+        return Response({'error': 'Username and password required'}, status=status.HTTP_400_BAD_REQUEST)
 
-        if username != password:
-            return Response({'error': 'Invalid credentials (use Faculty ID for both)'}, status=status.HTTP_401_UNAUTHORIZED)
+    user = authenticate(username=username, password=password)
+    if not user:
+        return Response({'error': 'Invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
+        
+    try:
+        faculty = user.faculty
+    except:
+        return Response({'error': 'User has no associated faculty profile'}, status=status.HTTP_401_UNAUTHORIZED)
 
-        try:
-            faculty = Faculty.objects.get(employee_id=username)
-            return Response({
-                'success': True,
-                'faculty_id': faculty.employee_id,
-                'full_name': faculty.full_name,
-                'department': faculty.department,
-                'gender': faculty.gender,
-                'is_admin': faculty.is_admin
-            }, status=status.HTTP_200_OK)
-        except Faculty.DoesNotExist:
-            return Response({'error': 'Faculty ID not found in database'}, status=status.HTTP_404_NOT_FOUND)
-
-    except Exception as e:
-        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    refresh = RefreshToken.for_user(user)
+    
+    return Response({
+        'token': str(refresh.access_token),
+        'access': str(refresh.access_token),
+        'refresh': str(refresh),
+        'faculty': {
+            'id': faculty.id,
+            'employee_id': faculty.employee_id,
+            'full_name': faculty.full_name,
+            'department': faculty.department,
+            'is_admin': faculty.is_admin
+        }
+    })
 
 
 @api_view(['GET'])
@@ -223,6 +237,13 @@ def api_timetable(request):
 # --- ORIGINAL APIs ---
 
 import os
+
+from django.contrib.auth import authenticate
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework.permissions import IsAuthenticated, AllowAny
+from .models import PasswordResetOTP
+import random
+
 from django.conf import settings
 
 @api_view(['POST'])
@@ -739,9 +760,12 @@ def api_attendance_history(request):
         t = s.timetable_slot
         images = []
         for img in s.images.all():
-            from urllib.parse import urlparse
-            path = urlparse(img.image_url).path
-            images.append(request.build_absolute_uri(path))
+            if img.is_synced_to_drive:
+                images.append(img.image_url)
+            else:
+                from urllib.parse import urlparse
+                path = urlparse(img.image_url).path
+                images.append(request.build_absolute_uri(path))
 
         records = Attendance.objects.filter(session=s).select_related('student')
         attendance_list = []
@@ -1012,3 +1036,50 @@ def api_admin_analytics(request):
 
 
 
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def api_request_otp(request):
+    employee_id = request.data.get('employee_id', '')
+    try:
+        faculty = Faculty.objects.get(employee_id=employee_id)
+        user = faculty.user
+        if not user:
+            return Response({'error': 'No user account linked to this faculty'}, status=status.HTTP_400_BAD_REQUEST)
+    except Faculty.DoesNotExist:
+        return Response({'error': 'Faculty ID not found'}, status=status.HTTP_404_NOT_FOUND)
+        
+    otp = str(random.randint(100000, 999999))
+    PasswordResetOTP.objects.create(user=user, otp_code=otp)
+    
+    print(f"\n--- OTP REQUEST FOR {faculty.full_name} ({employee_id}) ---")
+    print(f"YOUR OTP CODE IS: {otp}")
+    print(f"----------------------------------------------------------\n")
+    
+    return Response({'message': 'OTP sent successfully. Check server console.'})
+
+@api_view(['POST'])
+@permission_classes([AllowAny])
+def api_verify_otp(request):
+    employee_id = request.data.get('employee_id', '')
+    otp_code = request.data.get('otp', '')
+    new_password = request.data.get('new_password', '')
+    
+    try:
+        faculty = Faculty.objects.get(employee_id=employee_id)
+        user = faculty.user
+    except Faculty.DoesNotExist:
+        return Response({'error': 'Faculty not found'}, status=status.HTTP_404_NOT_FOUND)
+        
+    otp_record = PasswordResetOTP.objects.filter(user=user).order_by('-created_at').first()
+    if not otp_record or not otp_record.is_valid() or otp_record.otp_code != otp_code:
+        return Response({'error': 'Invalid or expired OTP'}, status=status.HTTP_400_BAD_REQUEST)
+        
+    if not new_password:
+        return Response({'error': 'New password is required'}, status=status.HTTP_400_BAD_REQUEST)
+        
+    user.set_password(new_password)
+    user.save()
+    otp_record.delete()
+    
+    return Response({'message': 'Password reset successfully!'})

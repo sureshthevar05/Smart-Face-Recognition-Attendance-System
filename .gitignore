@@ -16,3 +16,9 @@ env/
 
 media/attendance_results/*
 !media/attendance_results/.gitkeep
+
+# Google Drive Secrets
+drive-credentials.json
+
+client_secret.json
+token.json
