@@ -127,3 +127,42 @@ def draw_image_watermark(image, department, year, section, timestamp_str):
 
     return image
 
+
+from datetime import datetime
+from PIL import ExifTags
+
+def get_image_capture_time(uploaded_file):
+    """
+    Extracts the DateTimeOriginal EXIF metadata from an uploaded image.
+    Returns a Python datetime object if found, otherwise None.
+    """
+    if uploaded_file is None or not hasattr(uploaded_file, "read"):
+        return None
+
+    uploaded_file.seek(0)
+    image_bytes = uploaded_file.read()
+    uploaded_file.seek(0)
+    
+    if not image_bytes:
+        return None
+
+    try:
+        pil_image = PILImage.open(io.BytesIO(image_bytes))
+        exif_data = pil_image.getexif()
+        
+        if not exif_data:
+            return None
+            
+        for tag_id, value in exif_data.items():
+            tag = ExifTags.TAGS.get(tag_id, tag_id)
+            if tag == 'DateTimeOriginal' or tag == 'DateTime':
+                # EXIF format is typically "YYYY:MM:DD HH:MM:SS"
+                try:
+                    return datetime.strptime(str(value).strip(), "%Y:%m:%d %H:%M:%S")
+                except ValueError:
+                    return None
+                    
+        return None
+    except Exception as e:
+        print(f"Error reading EXIF data: {e}")
+        return None

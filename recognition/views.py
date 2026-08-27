@@ -2,7 +2,7 @@ import os
 import multiprocessing
 import uuid
 import onnxruntime as ort
-from datetime import datetime
+from datetime import datetime, timedelta
 
 # Unlock all CPU cores for C++ ONNX Runtime and BLAS matrix multiplication
 cpu_count_int = multiprocessing.cpu_count()
@@ -22,6 +22,7 @@ try:
 except Exception:
     pass
 
+from .image_utils import load_image_from_upload, get_image_capture_time
 from django.shortcuts import render, redirect
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -381,6 +382,40 @@ def api_attendance(request):
         if now_local.time() < timetable_slot.period.start_time:
             return Response(
                 {'error': f"Cannot process attendance: This class has not started yet. It starts at {timetable_slot.period.start_time.strftime('%I:%M %p')}."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+    # 3. EXIF Timestamp Validation (Ensure photos were taken during the class period)
+    slot_start_dt = datetime.combine(class_date, timetable_slot.period.start_time)
+    slot_end_dt = datetime.combine(class_date, timetable_slot.period.end_time)
+    tolerance = timedelta(minutes=15) # Allow 15 mins before or after
+    
+    capture_times_str = request.data.getlist('capture_times')
+    
+    for idx, img_file in enumerate(image_files):
+        capture_time = None
+        
+        # 1. Check if the frontend successfully extracted the EXIF and passed it as text
+        if capture_times_str and len(capture_times_str) > idx and capture_times_str[idx] != "MISSING":
+            try:
+                capture_time = datetime.strptime(capture_times_str[idx].strip(), "%Y:%m:%d %H:%M:%S")
+            except Exception:
+                pass
+                
+        # 2. Fallback: Parse the raw image file (Useful if uploaded from web portal instead of mobile app)
+        if not capture_time:
+            capture_time = get_image_capture_time(img_file)
+
+        if not capture_time:
+            return Response(
+                {'error': f"Image '{img_file.name}' is missing timestamp metadata (EXIF). Please take a fresh photo with the camera app."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # Check if capture time is within the allowed window
+        if capture_time < (slot_start_dt - tolerance) or capture_time > (slot_end_dt + tolerance):
+            return Response(
+                {'error': f"Image '{img_file.name}' was taken at {capture_time.strftime('%I:%M %p')}, but the class is scheduled from {timetable_slot.period.start_time.strftime('%I:%M %p')} to {timetable_slot.period.end_time.strftime('%I:%M %p')}."},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
