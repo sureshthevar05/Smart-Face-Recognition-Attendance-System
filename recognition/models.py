@@ -2,100 +2,39 @@ from django.db import models
 from django.contrib.auth.models import User
 from django.utils import timezone
 
-
 class Student(models.Model):
-
     student_id = models.AutoField(primary_key=True)
-
-    roll_number = models.CharField(
-        max_length=20,
-        unique=True
-    )
-
-    full_name = models.CharField(
-        max_length=100
-    )
-
-    department = models.CharField(
-        max_length=100
-    )
-
-    year = models.CharField(
-        max_length=20
-    )
-
-    section = models.CharField(
-        max_length=10
-    )
-
-    email = models.EmailField(
-        unique=True
-    )
-
-    user_id = models.CharField(
-        max_length=50,
-        unique=True
-    )
-
+    roll_number = models.CharField(max_length=20, unique=True)
+    full_name = models.CharField(max_length=100)
+    department = models.CharField(max_length=100)
+    year = models.CharField(max_length=20)
+    section = models.CharField(max_length=10)
+    email = models.EmailField(unique=True)
+    user_id = models.CharField(max_length=50, unique=True)
 
     def __str__(self):
         return self.full_name
 
-
-
 class FaceEmbedding(models.Model):
-
-    embedding_id = models.AutoField(
-        primary_key=True
-    )
-
-    student = models.ForeignKey(
-        Student,
-        on_delete=models.CASCADE,
-        related_name="embeddings"
-    )
-
+    embedding_id = models.AutoField(primary_key=True)
+    student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="embeddings")
     embedding_vector = models.TextField()
-
-    created_at = models.DateTimeField(
-        auto_now_add=True
-    )
-
+    created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return f"{self.student.full_name} Embedding"
 
-
-
-
 class FaceEmbeddingQueue(models.Model):
-
     STATUS = (
         ("PENDING", "Pending"),
         ("PROCESSING", "Processing"),
         ("COMPLETED", "Completed"),
         ("FAILED", "Failed"),
     )
-
-    student = models.ForeignKey(
-        Student,
-        on_delete=models.CASCADE
-    )
-
-    image = models.ImageField(
-        upload_to="face_queue/"
-    )
-
-    status = models.CharField(
-        max_length=20,
-        choices=STATUS,
-        default="PENDING"
-    )
-
-    created_at = models.DateTimeField(
-        auto_now_add=True
-    )
-
+    student = models.ForeignKey(Student, on_delete=models.CASCADE)
+    image = models.ImageField(upload_to="face_queue/")
+    status = models.CharField(max_length=20, choices=STATUS, default="PENDING")
+    created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return f"{self.student.roll_number} - {self.status}"
@@ -117,84 +56,26 @@ class Faculty(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, null=True, blank=True)
     employee_id = models.CharField(max_length=50, unique=True)
     full_name = models.CharField(max_length=100)
+    designation = models.CharField(max_length=100, null=True, blank=True)
     department = models.CharField(max_length=100)
     email = models.EmailField(unique=True)
     gender = models.CharField(max_length=10, null=True, blank=True)
     is_admin = models.BooleanField(default=False)
 
-    def __str__(self):
-        return self.full_name
-
-
-class PeriodTime(models.Model):
-    period_number = models.IntegerField(unique=True)
-    start_time = models.TimeField()
-    end_time = models.TimeField()
-
-    def __str__(self):
-        return f"Period {self.period_number} ({self.start_time.strftime('%I:%M %p')} - {self.end_time.strftime('%I:%M %p')})"
-    
-    class Meta:
-        ordering = ['period_number']
-
-
-class Timetable(models.Model):
-    DAY_CHOICES = (
-        ('Monday', 'Monday'),
-        ('Tuesday', 'Tuesday'),
-        ('Wednesday', 'Wednesday'),
-        ('Thursday', 'Thursday'),
-        ('Friday', 'Friday'),
-        ('Saturday', 'Saturday'),
-        ('Sunday', 'Sunday'),
-    )
-    faculty = models.ForeignKey(Faculty, on_delete=models.CASCADE)
-    course = models.ForeignKey(Course, on_delete=models.CASCADE)
-    day_of_week = models.CharField(max_length=15, choices=DAY_CHOICES)
-    period = models.ForeignKey(PeriodTime, on_delete=models.CASCADE)
-    target_department = models.CharField(max_length=100)
-    target_year = models.CharField(max_length=20)
-    target_section = models.CharField(max_length=10)
-    semester = models.CharField(max_length=50) # e.g., "Even 2025"
-
-    class Meta:
-        unique_together = ('faculty', 'day_of_week', 'period', 'semester')
-
-    def __str__(self):
-        return f"{self.faculty.full_name} - {self.day_of_week} P{self.period.period_number} ({self.course.course_code})"
-
-
-class AttendanceSession(models.Model):
-    STATUS_CHOICES = (
-        ('Pending', 'Pending'),
-        ('Completed', 'Completed'),
-    )
-    timetable_slot = models.ForeignKey(Timetable, on_delete=models.CASCADE)
-    date = models.DateField()
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='Pending')
-    total_students = models.IntegerField(default=0)
-    present_count = models.IntegerField(default=0)
-    absent_count = models.IntegerField(default=0)
-    unknown_count = models.IntegerField(default=0)
-    processing_time_seconds = models.FloatField(default=0.0)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        unique_together = ('timetable_slot', 'date')
-
-    def __str__(self):
-        return f"{self.timetable_slot.course.course_code} - {self.date}"
-
-
-class Attendance(models.Model):
-    attendance_id = models.AutoField(primary_key=True)
-    session = models.ForeignKey(AttendanceSession, on_delete=models.CASCADE, null=True, blank=True)
-    student = models.ForeignKey(Student, on_delete=models.CASCADE)
-    present = models.BooleanField(default=False)
-    similarity = models.FloatField(null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    is_admin = models.BooleanField(default=False)
+    def save(self, *args, **kwargs):
+        if not self.user:
+            user, created = User.objects.get_or_create(username=self.employee_id)
+            if created:
+                user.set_password(self.employee_id)
+                user.email = self.email
+                parts = self.full_name.split(" ", 1)
+                if parts:
+                    user.first_name = parts[0]
+                    if len(parts) > 1:
+                        user.last_name = parts[1]
+                user.save()
+            self.user = user
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.full_name
@@ -288,6 +169,5 @@ class PasswordResetOTP(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     def is_valid(self):
-        # 10 minutes expiry
         return (timezone.now() - self.created_at).total_seconds() < 600
 

@@ -139,7 +139,9 @@ def api_login(request):
             'id': faculty.id,
             'employee_id': faculty.employee_id,
             'full_name': faculty.full_name,
+            'designation': faculty.designation,
             'department': faculty.department,
+            'gender': faculty.gender,
             'is_admin': faculty.is_admin
         }
     })
@@ -385,7 +387,7 @@ def api_attendance(request):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-    # 3. EXIF Timestamp Validation (Ensure photos were taken during the class period)
+    """# 3. EXIF Timestamp Validation (Ensure photos were taken during the class period)
     slot_start_dt = datetime.combine(class_date, timetable_slot.period.start_time)
     slot_end_dt = datetime.combine(class_date, timetable_slot.period.end_time)
     tolerance = timedelta(minutes=15) # Allow 15 mins before or after
@@ -417,7 +419,7 @@ def api_attendance(request):
             return Response(
                 {'error': f"Image '{img_file.name}' was taken at {capture_time.strftime('%I:%M %p')}, but the class is scheduled from {timetable_slot.period.start_time.strftime('%I:%M %p')} to {timetable_slot.period.end_time.strftime('%I:%M %p')}."},
                 status=status.HTTP_400_BAD_REQUEST
-            )
+            )"""
 
     try:
         threshold = float(request.data.get('threshold', 0.45))
@@ -1118,3 +1120,23 @@ def api_verify_otp(request):
     otp_record.delete()
     
     return Response({'message': 'Password reset successfully!'})
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def api_change_password(request):
+    """Allow logged-in users to change their password securely."""
+    current_password = request.data.get('current_password')
+    new_password = request.data.get('new_password')
+
+    if not current_password or not new_password:
+        return Response({'error': 'Both current and new passwords are required'}, status=status.HTTP_400_BAD_REQUEST)
+
+    user = request.user
+    if not user.check_password(current_password):
+        return Response({'error': 'Incorrect current password'}, status=status.HTTP_400_BAD_REQUEST)
+
+    user.set_password(new_password)
+    user.save()
+    return Response({'message': 'Password changed successfully'})
+
+
