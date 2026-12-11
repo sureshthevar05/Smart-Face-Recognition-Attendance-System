@@ -64,13 +64,10 @@ from .image_utils import (
 )
 
 # Direct Native SDK Core & Schemas (thread-safe, high-speed C++ matching)
-from ai_engine import Detector, Embedder, Matcher, ImageProcessor, AIEngineConfig
+from ai_engine import Matcher, ImageProcessor, AIEngineConfig
 from ai_engine.schemas import PersonProfile, EmbeddingVector
-
-# Load AI models ONCE at Django startup for maximum CPU performance & speed
-DETECTOR_CONFIG = AIEngineConfig(detector_size=(480, 480))
-GLOBAL_DETECTOR = Detector(config=DETECTOR_CONFIG)
-GLOBAL_EMBEDDER = Embedder()
+from .ai_models import GLOBAL_DETECTOR, GLOBAL_EMBEDDER
+from .async_tasks import enqueue_attendance_job, process_attendance_pipeline
 
 
 def index(request):
@@ -427,297 +424,140 @@ def api_attendance(request):
         threshold = 0.5
 
     debug_mode = str(request.data.get('debug', '')).lower() in ('1', 'true', 'yes')
-    diagnostics = {'num_detections': 0, 'faces': []} if debug_mode else None
-
     department = timetable_slot.target_department
     year = timetable_slot.target_year
     section = timetable_slot.target_section
 
-    # Roster for department/year/section
-    roster_students = list(
-        Student.objects.filter(department=department, year=year, section=section)
-    )
-
-    if not roster_students:
+    # Quick validation of roster
+    roster_count = Student.objects.filter(department=department, year=year, section=section).count()
+    if roster_count == 0:
         return Response(
             {'error': 'no students found for the given department/year/section'},
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    # Build gallery in 1 SINGLE database query scoped to department/year/section
-    embeddings = FaceEmbedding.objects.select_related('student').filter(
-        student__department=department,
-        student__year=year,
-        student__section=section,
-    )
+    # Save uploaded files to media/attendance_uploads/ for asynchronous worker processing
+    upload_dir = os.path.join(settings.MEDIA_ROOT, "attendance_uploads")
+    os.makedirs(upload_dir, exist_ok=True)
+    saved_image_paths = []
+    for idx, img_file in enumerate(image_files):
+        ext = os.path.splitext(img_file.name)[1] or ".jpg"
+        temp_name = f"upload_{timetable_slot.id}_{class_date.strftime('%Y%m%d')}_{uuid.uuid4().hex[:8]}_{idx}{ext}"
+        temp_path = os.path.join(upload_dir, temp_name)
+        with open(temp_path, 'wb+') as destination:
+            for chunk in img_file.chunks():
+                destination.write(chunk)
+        saved_image_paths.append(temp_path)
 
-    gallery = []
-    python_gallery = []
-    student_lookup = {}
-    for e in embeddings:
-        try:
-            vec = np.array(json.loads(e.embedding_vector), dtype=float)
-            student_id_str = str(e.student.student_id)
-            student_lookup[student_id_str] = e.student
-            python_gallery.append({'person_id': student_id_str, 'vec': vec})
-            gallery.append(
-                PersonProfile(
-                    person_id=student_id_str,
-                    display_name=e.student.full_name,
-                    embedding=EmbeddingVector(values=vec)
-                )
-            )
-        except Exception:
-            continue
-
-    output_dir = os.path.join(settings.MEDIA_ROOT, "attendance_results")
-    os.makedirs(output_dir, exist_ok=True)
-
-    # Use warm pre-loaded AI model instances & configured Matcher
-    matcher = Matcher(AIEngineConfig(similarity_threshold=threshold))
-
-    all_present_students = {}
-    unknown_count = 0
-    annotated_images = []
-    pending_review = []
-    count = 1
-
-    date_filename_str = now.strftime("%Y%m%d_%H%M%S")
-    clean_dept = "".join(c for c in str(department) if c.isalnum())
-    clean_year = "".join(c for c in str(year) if c.isalnum())
-    clean_sec = "".join(c for c in str(section) if c.isalnum())
-
-    try:
-        for image_file in image_files:
-            print(f"Processing image {count} / {len(image_files)}...")
-            rgb_image = load_image_from_upload(image_file)
-            bgr_image = cv2.cvtColor(rgb_image, cv2.COLOR_RGB2BGR)
-            bgr_image = resize_image_max_dim(bgr_image, max_dim=1920)
-            clean_image = bgr_image.copy()
-            image = ImageProcessor.load(bgr_image)
-
-            detections, backend_faces = GLOBAL_DETECTOR.detect(image)
-            sdk_embeddings = GLOBAL_EMBEDDER.embed(detections, backend_faces)
-
-            if debug_mode and diagnostics is not None:
-                diagnostics['num_detections'] += len(detections)
-
-            for sdk_emb, det in zip(sdk_embeddings, detections):
-                try:
-                    result = matcher.match(sdk_emb, gallery)
-                except Exception:
-                    continue
-
-                matched = result.matched
-                best_score = float(result.similarity)
-                
-                # The SDK might return person_id as an integer, but our student_lookup keys are strings
-                best_student = None
-                if result.person:
-                    best_student = student_lookup.get(str(result.person.person_id))
-
-                # Fallback: if SDK returned None for person (suppressed due to low score)
-                if best_student is None and len(python_gallery) > 0:
-                    try:
-                        # Try to extract the raw vector from sdk_emb
-                        if hasattr(sdk_emb, 'embedding') and hasattr(sdk_emb.embedding, 'values'):
-                            emb_vec = np.array(sdk_emb.embedding.values)
-                        elif hasattr(sdk_emb, 'values'):
-                            emb_vec = np.array(sdk_emb.values)
-                        elif isinstance(sdk_emb, list) or isinstance(sdk_emb, np.ndarray):
-                            emb_vec = np.array(sdk_emb)
-                        else:
-                            # It's some opaque C++ object we can't read directly in python easily
-                            raise ValueError(f"Cannot parse sdk_emb type: {type(sdk_emb)}")
-                        
-                        max_sim = -1
-                        best_p_id = None
-                        for p in python_gallery:
-                            p_vec = p['vec']
-                            sim = np.dot(emb_vec, p_vec) / (np.linalg.norm(emb_vec) * np.linalg.norm(p_vec))
-                            if sim > max_sim:
-                                max_sim = sim
-                                best_p_id = p['person_id']
-                        if best_p_id:
-                            best_student = student_lookup.get(best_p_id)
-                            best_score = float(max_sim)
-                    except Exception as e:
-                        with open('debug_review.txt', 'a') as f:
-                            f.write(f"Fallback error: {e}\n")
-
-                if matched and best_student:
-                    label = f"{best_student.full_name} {best_score:.2f}"
-                else:
-                    label = f"Unknown {best_score:.2f}"
-                    unknown_count += 1
-
-                try:
-                    bbox = extract_bbox(det)
-                except Exception:
-                    bbox = None
-    
-                if bbox:
-                    draw_detection(bgr_image, bbox, label, matched)
-
-                    # Intercept high-confidence unknowns for manual review
-                    if not matched and best_student and best_score >= 0.3:
-                        x1, y1, x2, y2 = bbox
-                        h, w = bgr_image.shape[:2]
-                        
-                        # Expand bounding box by 30% for better context
-                        box_w, box_h = x2 - x1, y2 - y1
-                        expand_w, expand_h = int(box_w * 0.3), int(box_h * 0.3)
-                        
-                        nx1 = max(0, x1 - expand_w)
-                        ny1 = max(0, y1 - expand_h)
-                        nx2 = min(w, x2 + expand_w)
-                        ny2 = min(h, y2 + expand_h)
-                        
-                        if nx2 > nx1 and ny2 > ny1:
-                            # Use clean_image to avoid annotated boxes on the face crop
-                            face_crop = clean_image[ny1:ny2, nx1:nx2]
-                            crop_filename = f"{clean_dept}_{clean_year}_{clean_sec}_crop_{uuid.uuid4().hex[:8]}.jpg"
-                            crop_filepath = os.path.join(output_dir, crop_filename)
-                            cv2.imwrite(crop_filepath, face_crop)
-                            
-                            pending_review.append({
-                                'id': str(uuid.uuid4()),
-                                'student_id': best_student.student_id,
-                                'display_name': best_student.full_name,
-                                'similarity': round(best_score * 100, 1),
-                                'image_url': request.build_absolute_uri(f"{settings.MEDIA_URL}attendance_results/{crop_filename}")
-                            })
-
-                if matched and best_student:
-                    student_id = str(best_student.student_id)
-                    if (
-                        student_id not in all_present_students
-                        or best_score > all_present_students[student_id]['similarity']
-                    ):
-                        all_present_students[student_id] = {
-                            'similarity': best_score,
-                            'student': best_student,
-                        }
-
-            timestamp_watermark_str = now.strftime("%Y-%m-%d %H:%M:%S")
-            draw_image_watermark(bgr_image, department, year, section, timestamp_watermark_str)
-
-            filename = f"{clean_dept}_{clean_year}_{clean_sec}_{date_filename_str}_{count}.jpg"
-            filepath = os.path.join(output_dir, filename)
-
-            cv2.imwrite(filepath, bgr_image)
-            annotated_images.append(
-                request.build_absolute_uri(f"{settings.MEDIA_URL}attendance_results/{filename}")
-            )
-            count += 1
-
-    except Exception as ex:
-        return Response({'error': 'failed to process classroom image', 'detail': str(ex)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-    # Filter pending review list to remove students who were marked present in other images
-    final_pending_review = []
-    for pr in pending_review:
-        student_id_str = str(pr['student_id'])
-        if student_id_str not in all_present_students:
-            final_pending_review.append(pr)
-        else:
-            # Delete the unneeded cropped image to save disk space
-            try:
-                # Extracts the filename from the URL e.g. .../media/attendance_results/xyz.jpg
-                filename = pr['image_url'].split('/')[-1]
-                filepath = os.path.join(output_dir, filename)
-                if os.path.exists(filepath):
-                    os.remove(filepath)
-            except Exception:
-                pass
-    
-    pending_review = final_pending_review
-
-    total_students = len(roster_students)
-    present_count = len(all_present_students)
-    absent_count = total_students - present_count
-
-    # 1. Create or Get the Session
+    # Initialize or reset session to Processing state
     session, _ = AttendanceSession.objects.get_or_create(
         timetable_slot=timetable_slot,
         date=class_date,
-        defaults={
-            'status': 'Completed',
-            'total_students': total_students,
-            'present_count': present_count,
-            'absent_count': absent_count,
-            'unknown_count': unknown_count
-        }
+        defaults={'status': 'Processing'}
     )
-    # Update stats if session already existed and is being re-run
-    session.status = 'Completed'
-    session.total_students = total_students
-    session.present_count = present_count
-    session.absent_count = absent_count
-    session.unknown_count = unknown_count
-    session.save()
+    session.status = 'Processing'
+    session.error_message = None
+    session.save(update_fields=['status', 'error_message'])
 
-    # 1.5 Save Annotated Images to DB
-    SessionImage.objects.filter(session=session).delete()
-    for img_url in annotated_images:
-        SessionImage.objects.create(session=session, image_url=img_url)
+    is_async = str(request.data.get('async', request.query_params.get('async', 'true'))).lower() not in ('0', 'false', 'no')
+    media_url_base = request.build_absolute_uri(settings.MEDIA_URL)
 
-    # 2. Build full attendance list and save to DB
-    attendance_rows = []
-    
-    # Delete previous attendance records for this session to avoid duplicates on re-run
-    Attendance.objects.filter(session=session).delete()
-
-    for student in roster_students:
-        student_id_str = str(student.student_id)
-        match = all_present_students.get(student_id_str)
-        is_present = match is not None
-        similarity = round(float(match['similarity']), 4) if is_present else None
-
-        attendance_rows.append({
-            'student_id': student.student_id,
-            'roll_number': student.roll_number,
-            'display_name': student.full_name,
-            'department': student.department,
-            'year': student.year,
-            'section': student.section,
-            'status': 'present' if is_present else 'absent',
-            'similarity': similarity,
-        })
-
-        # Save to DB linking to session
-        Attendance.objects.create(
-            session=session,
-            student=student,
-            present=is_present,
-            similarity=similarity
+    if is_async:
+        enqueue_attendance_job(
+            session_id=session.id,
+            image_paths=saved_image_paths,
+            timetable_slot_id=timetable_slot.id,
+            class_date_str=date_str,
+            threshold=threshold,
+            debug_mode=debug_mode,
+            media_url_base=media_url_base
         )
+        return Response({
+            'session_id': session.id,
+            'status': 'Processing',
+            'message': 'Attendance processing queued successfully.'
+        }, status=status.HTTP_202_ACCEPTED)
+    else:
+        process_attendance_pipeline(
+            session_id=session.id,
+            image_paths=saved_image_paths,
+            timetable_slot_id=timetable_slot.id,
+            class_date_str=date_str,
+            threshold=threshold,
+            debug_mode=debug_mode,
+            media_url_base=media_url_base
+        )
+        session.refresh_from_db()
+        return format_session_response(session)
 
-    # Sort order: absent first, then present; within each group, by roll_number.
+
+def format_session_response(session):
+    """Format full session payload for status check and synchronous completion."""
+    if session.status in ['Pending', 'Processing']:
+        return Response({
+            'session_id': session.id,
+            'status': session.status,
+            'message': 'Attendance is currently being processed.'
+        }, status=status.HTTP_200_OK)
+
+    if session.status == 'Failed':
+        return Response({
+            'session_id': session.id,
+            'status': 'Failed',
+            'error': session.error_message or 'Processing failed'
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    records = Attendance.objects.select_related('student').filter(session=session)
+    attendance_rows = []
+    for r in records:
+        attendance_rows.append({
+            'student_id': r.student.student_id,
+            'roll_number': r.student.roll_number,
+            'display_name': r.student.full_name,
+            'department': r.student.department,
+            'year': r.student.year,
+            'section': r.student.section,
+            'status': 'present' if r.present else 'absent',
+            'similarity': r.similarity,
+        })
     status_order = {'absent': 0, 'present': 1}
     attendance_rows.sort(key=lambda r: (status_order[r['status']], r['roll_number']))
 
-    elapsed_seconds = round(time.perf_counter() - start_time, 2)
-    print(f"Total processing time: {elapsed_seconds} seconds")
+    pending_review = []
+    if session.pending_review_data:
+        try:
+            pending_review = json.loads(session.pending_review_data)
+        except Exception:
+            pending_review = []
 
-    session.processing_time_seconds = elapsed_seconds
-    session.save()
+    annotated_images = [img.image_url for img in session.images.all()]
 
-    resp = {
+    return Response({
         'session_id': session.id,
+        'status': 'Completed',
         'summary': {
-            'total_students': total_students,
-            'present': present_count,
-            'absent': absent_count,
-            'unknown': unknown_count,
-            'processing_time_seconds': elapsed_seconds,
+            'total_students': session.total_students,
+            'present': session.present_count,
+            'absent': session.absent_count,
+            'unknown': session.unknown_count,
+            'processing_time_seconds': session.processing_time_seconds,
         },
         'attendance': attendance_rows,
         'annotated_images': annotated_images,
         'pending_review': pending_review,
-    }
+    }, status=status.HTTP_200_OK)
 
-    return Response(resp, status=status.HTTP_200_OK)
+
+@csrf_exempt
+@api_view(['GET'])
+def api_attendance_status(request, session_id):
+    """Poll attendance session status and retrieve results once completed."""
+    try:
+        session = AttendanceSession.objects.get(id=session_id)
+    except AttendanceSession.DoesNotExist:
+        return Response({'error': 'Invalid session_id'}, status=status.HTTP_404_NOT_FOUND)
+
+    return format_session_response(session)
 
 
 @csrf_exempt

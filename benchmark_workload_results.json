@@ -1,0 +1,226 @@
+{
+  "timestamp": "2026-10-19T19:50:08.885077",
+  "num_classrooms": 15,
+  "images_per_class": 4,
+  "total_images": 60,
+  "queue_drain_time_sec": 150.54,
+  "success_rate_pct": 100.0,
+  "ingest_latency_p50_sec": 5.17,
+  "ingest_latency_p90_sec": 5.329,
+  "session_latency_p50_sec": 85.78,
+  "session_latency_p90_sec": 139.52,
+  "peak_cpu_percent": 100.0,
+  "peak_ram_mb": 727.8,
+  "per_classroom_results": {
+    "13": {
+      "success": true,
+      "session_id": 68,
+      "ingest_time_sec": 4.929,
+      "total_time_sec": 24.14,
+      "polls": 19,
+      "summary": {
+        "total_students": 66,
+        "present": 28,
+        "absent": 38,
+        "unknown": 20,
+        "processing_time_seconds": 18.79
+      }
+    },
+    "14": {
+      "success": true,
+      "session_id": 66,
+      "ingest_time_sec": 4.783,
+      "total_time_sec": 24.97,
+      "polls": 20,
+      "summary": {
+        "total_students": 66,
+        "present": 28,
+        "absent": 38,
+        "unknown": 20,
+        "processing_time_seconds": 19.27
+      }
+    },
+    "4": {
+      "success": true,
+      "session_id": 64,
+      "ingest_time_sec": 4.938,
+      "total_time_sec": 43.32,
+      "polls": 38,
+      "summary": {
+        "total_students": 66,
+        "present": 28,
+        "absent": 38,
+        "unknown": 20,
+        "processing_time_seconds": 19.51
+      }
+    },
+    "15": {
+      "success": true,
+      "session_id": 69,
+      "ingest_time_sec": 5.057,
+      "total_time_sec": 44.49,
+      "polls": 39,
+      "summary": {
+        "total_students": 66,
+        "present": 28,
+        "absent": 38,
+        "unknown": 20,
+        "processing_time_seconds": 20.13
+      }
+    },
+    "9": {
+      "success": true,
+      "session_id": 70,
+      "ingest_time_sec": 5.063,
+      "total_time_sec": 66.25,
+      "polls": 60,
+      "summary": {
+        "total_students": 66,
+        "present": 28,
+        "absent": 38,
+        "unknown": 20,
+        "processing_time_seconds": 22.07
+      }
+    },
+    "12": {
+      "success": true,
+      "session_id": 72,
+      "ingest_time_sec": 5.126,
+      "total_time_sec": 66.53,
+      "polls": 60,
+      "summary": {
+        "total_students": 66,
+        "present": 28,
+        "absent": 38,
+        "unknown": 20,
+        "processing_time_seconds": 22.28
+      }
+    },
+    "7": {
+      "success": true,
+      "session_id": 73,
+      "ingest_time_sec": 5.148,
+      "total_time_sec": 84.3,
+      "polls": 78,
+      "summary": {
+        "total_students": 66,
+        "present": 28,
+        "absent": 38,
+        "unknown": 20,
+        "processing_time_seconds": 18.02
+      }
+    },
+    "8": {
+      "success": true,
+      "session_id": 71,
+      "ingest_time_sec": 5.17,
+      "total_time_sec": 85.78,
+      "polls": 79,
+      "summary": {
+        "total_students": 66,
+        "present": 28,
+        "absent": 38,
+        "unknown": 20,
+        "processing_time_seconds": 18.9
+      }
+    },
+    "2": {
+      "success": true,
+      "session_id": 63,
+      "ingest_time_sec": 5.196,
+      "total_time_sec": 102.9,
+      "polls": 96,
+      "summary": {
+        "total_students": 66,
+        "present": 28,
+        "absent": 38,
+        "unknown": 20,
+        "processing_time_seconds": 18.83
+      }
+    },
+    "6": {
+      "success": true,
+      "session_id": 67,
+      "ingest_time_sec": 5.21,
+      "total_time_sec": 104.91,
+      "polls": 98,
+      "summary": {
+        "total_students": 66,
+        "present": 28,
+        "absent": 38,
+        "unknown": 20,
+        "processing_time_seconds": 19.38
+      }
+    },
+    "3": {
+      "success": true,
+      "session_id": 62,
+      "ingest_time_sec": 5.226,
+      "total_time_sec": 119.89,
+      "polls": 113,
+      "summary": {
+        "total_students": 66,
+        "present": 28,
+        "absent": 38,
+        "unknown": 20,
+        "processing_time_seconds": 17.19
+      }
+    },
+    "11": {
+      "success": true,
+      "session_id": 74,
+      "ingest_time_sec": 5.261,
+      "total_time_sec": 123.33,
+      "polls": 116,
+      "summary": {
+        "total_students": 66,
+        "present": 28,
+        "absent": 38,
+        "unknown": 20,
+        "processing_time_seconds": 17.99
+      }
+    },
+    "1": {
+      "success": true,
+      "session_id": 61,
+      "ingest_time_sec": 5.286,
+      "total_time_sec": 138.13,
+      "polls": 131,
+      "summary": {
+        "total_students": 66,
+        "present": 28,
+        "absent": 38,
+        "unknown": 20,
+        "processing_time_seconds": 17.77
+      }
+    },
+    "5": {
+      "success": true,
+      "session_id": 65,
+      "ingest_time_sec": 5.357,
+      "total_time_sec": 140.45,
+      "polls": 133,
+      "summary": {
+        "total_students": 66,
+        "present": 28,
+        "absent": 38,
+        "unknown": 20,
+        "processing_time_seconds": 17.38
+      }
+    },
+    "10": {
+      "success": true,
+      "session_id": 75,
+      "ingest_time_sec": 5.476,
+      "total_time_sec": 150.53,
+      "polls": 143,
+      "summary": {
+        "total_students": 66,
+        "present": 28,
+        "absent": 38,
+        "unknown": 20,
+        "processing_time_seconds": 12.68
+      }
+    }
+  }
+}

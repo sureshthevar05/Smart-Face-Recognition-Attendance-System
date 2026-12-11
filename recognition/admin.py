@@ -1,7 +1,8 @@
 from django.contrib import admin
 from .models import (
     Student, FaceEmbedding, FaceEmbeddingQueue, Attendance,
-    Course, Faculty, PeriodTime, Timetable, AttendanceSession
+    Course, Faculty, PeriodTime, Timetable, AttendanceSession,
+    ExpectedStudent, EmailVerificationOTP, StudentRegistration, RegistrationImage
 )
 
 @admin.register(Student)
@@ -54,3 +55,26 @@ class AttendanceAdmin(admin.ModelAdmin):
     list_display = ('student', 'session', 'present', 'similarity', 'created_at')
     list_filter = ('present', 'session__date')
     search_fields = ('student__full_name', 'student__roll_number')
+
+@admin.register(ExpectedStudent)
+class ExpectedStudentAdmin(admin.ModelAdmin):
+    list_display = ('roll_number', 'full_name', 'department', 'year', 'section', 'is_registered')
+    list_filter = ('department', 'year', 'section', 'is_registered')
+    search_fields = ('roll_number', 'full_name', 'email')
+
+@admin.register(EmailVerificationOTP)
+class EmailVerificationOTPAdmin(admin.ModelAdmin):
+    list_display = ('email', 'otp_code', 'attempts', 'is_used', 'created_at')
+    list_filter = ('is_used',)
+    search_fields = ('email',)
+
+@admin.register(StudentRegistration)
+class StudentRegistrationAdmin(admin.ModelAdmin):
+    list_display = ('roll_number', 'full_name', 'department', 'year', 'section', 'status', 'submitted_at')
+    list_filter = ('status', 'department', 'year', 'section')
+    search_fields = ('roll_number', 'full_name', 'email')
+
+@admin.register(RegistrationImage)
+class RegistrationImageAdmin(admin.ModelAdmin):
+    list_display = ('registration', 'pose_label', 'blur_score', 'face_width', 'validated')
+    list_filter = ('pose_label', 'validated')

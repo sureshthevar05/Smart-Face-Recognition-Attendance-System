@@ -1,0 +1,14 @@
+\begin{table}[htbp]
+\centering
+\caption{Client-Side Image Optimization and Bandwidth Reduction Analysis}
+\label{tab:bandwidth_optimization}
+\begin{tabular}{lcccccc}
+\hline
+\textbf{Capture Tier} & \textbf{Resolution} & \textbf{Size (KB)} & \textbf{Savings} & \textbf{RAM (MB)} & \textbf{Upload (10M)} & \textbf{Upload (50M)} \\
+\hline
+Raw 4K Camera Capture & 4000 x 3000 & 1778.8 & Baseline & 34.33 & 1.46 s & 0.29 s \\
+Standard 1080p (FHD) & 1920 x 1440 & 359.7 & 79.8\% & 7.91 & 0.29 s & 0.06 s \\
+HSFAS Optimized (1280px) & 1280 x 960 & 160.2 & 91.0\% & 3.52 & 0.13 s & 0.03 s \\
+\hline
+\end{tabular}
+\end{table}

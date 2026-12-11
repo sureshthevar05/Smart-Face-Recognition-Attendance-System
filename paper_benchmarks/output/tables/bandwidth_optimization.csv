@@ -1,0 +1,4 @@
+Configuration,Resolution,Payload_Size_KB,Payload_Size_MB,Bandwidth_Savings_Pct,Decoded_RAM_MB,Upload_Time_2Mbps_s,Upload_Time_10Mbps_s,Upload_Time_50Mbps_s
+Raw 4K Camera Capture,4000 x 3000,1778.8,1.74,0.0,34.33,7.29,1.46,0.29
+Standard 1080p (FHD),1920 x 1440,359.7,0.35,79.8,7.91,1.47,0.29,0.06
+HSFAS Optimized (1280px),1280 x 960,160.2,0.16,91.0,3.52,0.66,0.13,0.03

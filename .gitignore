@@ -22,3 +22,7 @@ drive-credentials.json
 
 client_secret.json
 token.json
+
+media/registrations/
+media/attendance_uploads/
+

@@ -89,6 +89,9 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
+        'OPTIONS': {
+            'timeout': 20,
+        },
     }
 }
 
@@ -134,7 +137,12 @@ MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
 
+from corsheaders.defaults import default_headers
+
 CORS_ALLOW_ALL_ORIGINS = True
+CORS_ALLOW_HEADERS = list(default_headers) + [
+    "x-registration-token",
+]
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
@@ -155,6 +163,40 @@ SIMPLE_JWT = {
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
 
-EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+EMAIL_BACKEND = os.environ.get(
+    'EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend'
+)
+EMAIL_HOST = os.environ.get('EMAIL_HOST', '')
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
+EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'true').lower() in ('1', 'true', 'yes')
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'HSFAS Portal <noreply@hindustanuniv.ac.in>')
+
+if os.environ.get('DB_ENGINE', '').endswith('postgresql'):
+    DATABASES = {
+        'default': {
+            'ENGINE': os.environ.get('DB_ENGINE', 'django.db.backends.postgresql'),
+            'NAME': os.environ.get('DB_NAME', 'hsfas'),
+            'USER': os.environ.get('DB_USER', 'postgres'),
+            'PASSWORD': os.environ.get('DB_PASSWORD', ''),
+            'HOST': os.environ.get('DB_HOST', 'localhost'),
+            'PORT': os.environ.get('DB_PORT', '5432'),
+        }
+    }
+
+# Student Self-Registration & Pre-Validation Settings
+ALLOWED_STUDENT_EMAIL_DOMAIN = os.environ.get(
+    'ALLOWED_STUDENT_EMAIL_DOMAIN', '@student.hindustanuniv.ac.in'
+)
+STUDENT_PORTAL_URL = os.environ.get('STUDENT_PORTAL_URL', 'http://localhost:3000')
+REGISTRATION_IMAGE_MAX_DIM = int(os.environ.get('REGISTRATION_IMAGE_MAX_DIM', '1280'))
+REGISTRATION_JPEG_QUALITY = int(os.environ.get('REGISTRATION_JPEG_QUALITY', '85'))
+MIN_BLUR_VARIANCE = float(os.environ.get('MIN_BLUR_VARIANCE', '45.0'))
+MIN_FACE_SIZE_PX = int(os.environ.get('MIN_FACE_SIZE_PX', '112'))
+CROSS_PHOTO_MIN_SIMILARITY = float(os.environ.get('CROSS_PHOTO_MIN_SIMILARITY', '0.45'))
+DUPLICATE_FACE_SIMILARITY_THRESHOLD = float(
+    os.environ.get('DUPLICATE_FACE_SIMILARITY_THRESHOLD', '0.70')
+)
 
 
