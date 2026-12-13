@@ -286,3 +286,100 @@ class StudentRegistrationFlowTests(TestCase):
                 self.assertEqual(res.status_code, 200)
                 self.assertFalse(res.data["consistent"])
                 self.assertEqual(res.data["mismatchedPoses"], ["left"])
+
+    def test_upfront_duplicate_face_blocked_privacy_safe(self):
+        enrolled_vec = np.zeros(512, dtype=np.float32)
+        enrolled_vec[0] = 1.0
+
+        enrolled_student = Student.objects.create(
+            roll_number="22CU0310777",
+            full_name="Existing Enrolled Senior",
+            department="CSE",
+            year="4",
+            section="A",
+            email="22cu0310777@student.hindustanuniv.ac.in",
+            user_id="22CU0310777",
+        )
+        FaceEmbedding.objects.create(
+            student=enrolled_student,
+            embedding_vector=json.dumps(enrolled_vec.tolist()),
+        )
+
+        with override_settings(BASE_DIR=self.temp_dir.name, MEDIA_ROOT=self.media_dir):
+            email = "24cu0310003@student.hindustanuniv.ac.in"
+            self.client.post("/api/register/request-otp/", {"email": email}, format="json")
+            otp_code = EmailVerificationOTP.objects.get(email=email, is_used=False).otp_code
+            reg_token = self.client.post(
+                "/api/register/verify-otp/",
+                {"email": email, "otp": otp_code},
+                format="json",
+            ).data["registrationToken"]
+
+            with patch("recognition.registration_utils.GLOBAL_DETECTOR") as mock_det, \
+                 patch("recognition.registration_utils.GLOBAL_EMBEDDER") as mock_emb:
+                mock_det.detect.return_value = ([_fake_detection()], ["face"])
+                mock_emb.embed.return_value = [_fake_embedding(enrolled_vec)]
+
+                # 1. Blocked upfront on /validate-photo/
+                val_res = self.client.post(
+                    "/api/register/validate-photo/",
+                    {"pose": "front", "image": _make_jpeg_file("front.jpg")},
+                    format="multipart",
+                    HTTP_X_REGISTRATION_TOKEN=reg_token,
+                )
+                self.assertEqual(val_res.status_code, 200)
+                self.assertFalse(val_res.data["valid"])
+                self.assertIn("DUPLICATE_FACE", val_res.data["issues"])
+                # Privacy check: never expose existing student's name/roll/email
+                msg = val_res.data["message"]
+                self.assertNotIn("22CU0310777", msg)
+                self.assertNotIn("Existing Enrolled Senior", msg)
+
+                # 2. Also blocked if someone bypasses validate-photo and calls /submit/ directly
+                sub_res = self.client.post(
+                    "/api/register/submit/",
+                    {
+                        "details": json.dumps({
+                            "rollNumber": "24CU0310003",
+                            "fullName": "Impersonator",
+                            "department": "CSE",
+                            "year": "2",
+                            "section": "B",
+                            "email": email,
+                        }),
+                        "front": _make_jpeg_file("f.jpg"),
+                        "left": _make_jpeg_file("l.jpg"),
+                        "right": _make_jpeg_file("r.jpg"),
+                    },
+                    format="multipart",
+                    HTTP_X_REGISTRATION_TOKEN=reg_token,
+                )
+                self.assertEqual(sub_res.status_code, 400)
+                self.assertNotIn("22CU0310777", sub_res.data["error"])
+
+    def test_oversized_upload_rejected_before_decode(self):
+        with override_settings(
+            BASE_DIR=self.temp_dir.name,
+            MEDIA_ROOT=self.media_dir,
+            MAX_REGISTRATION_IMAGE_BYTES=1024,
+        ):
+            email = "24cu0310004@student.hindustanuniv.ac.in"
+            self.client.post("/api/register/request-otp/", {"email": email}, format="json")
+            otp_code = EmailVerificationOTP.objects.get(email=email, is_used=False).otp_code
+            reg_token = self.client.post(
+                "/api/register/verify-otp/",
+                {"email": email, "otp": otp_code},
+                format="json",
+            ).data["registrationToken"]
+
+            big_file = SimpleUploadedFile("big.jpg", b"x" * 2048, content_type="image/jpeg")
+            val_res = self.client.post(
+                "/api/register/validate-photo/",
+                {"pose": "front", "image": big_file},
+                format="multipart",
+                HTTP_X_REGISTRATION_TOKEN=reg_token,
+            )
+            self.assertEqual(val_res.status_code, 200)
+            self.assertFalse(val_res.data["valid"])
+            self.assertIn("INVALID_IMAGE", val_res.data["issues"])
+            self.assertIn("too large", val_res.data["message"].lower())

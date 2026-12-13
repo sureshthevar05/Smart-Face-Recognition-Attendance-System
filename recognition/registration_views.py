@@ -372,7 +372,7 @@ def api_register_validate_photo(request):
     if pose not in REQUIRED_POSES or not image_file:
         return _error_response('Valid pose (front, left, right) and image file are required.', 'VALIDATION_FAILED', status.HTTP_400_BAD_REQUEST)
 
-    result = validate_and_prepare_photo(image_file, pose)
+    result = validate_and_prepare_photo(image_file, pose, exclude_email=email)
     public_payload = {k: v for k, v in result.items() if not k.startswith('_')}
     return Response(public_payload, status=status.HTTP_200_OK)
 
@@ -391,7 +391,7 @@ def api_register_validate_consistency(request):
     if not all(files_by_pose.values()):
         return _error_response('All three photos (front, left, right) are required.', 'VALIDATION_FAILED', status.HTTP_400_BAD_REQUEST)
 
-    consistency_res, _ = check_cross_photo_consistency(files_by_pose)
+    consistency_res, _ = check_cross_photo_consistency(files_by_pose, exclude_email=email)
     return Response(consistency_res, status=status.HTTP_200_OK)
 
 
@@ -441,7 +441,7 @@ def api_register_submit(request):
     if not all(files_by_pose.values()):
         return _error_response('All three photos (front, left, right) are required.', 'VALIDATION_FAILED', status.HTTP_400_BAD_REQUEST)
 
-    consistency_res, prepared_by_pose = check_cross_photo_consistency(files_by_pose)
+    consistency_res, prepared_by_pose = check_cross_photo_consistency(files_by_pose, exclude_email=email)
     if not consistency_res['consistent']:
         return _error_response(consistency_res['message'], 'VALIDATION_FAILED', status.HTTP_400_BAD_REQUEST)
 
@@ -537,7 +537,7 @@ def api_register_resubmit(request, token):
     if not all(files_by_pose.values()):
         return _error_response('All three replacement photos (front, left, right) are required.', 'VALIDATION_FAILED', status.HTTP_400_BAD_REQUEST)
 
-    consistency_res, prepared_by_pose = check_cross_photo_consistency(files_by_pose)
+    consistency_res, prepared_by_pose = check_cross_photo_consistency(files_by_pose, exclude_email=reg.email)
     if not consistency_res['consistent']:
         return _error_response(consistency_res['message'], 'VALIDATION_FAILED', status.HTTP_400_BAD_REQUEST)
 

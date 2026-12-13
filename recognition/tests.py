@@ -86,3 +86,4 @@ class AttendanceViewTests(TestCase):
         self.assertIn("present", response.data)
         self.assertEqual(len(response.data["present"]), 2)
         self.assertEqual({student["display_name"] for student in response.data["present"]}, {"Student A", "Student B"})
+

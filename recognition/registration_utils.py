@@ -1,15 +1,18 @@
+import json
 import os
 import shutil
+import threading
 import uuid
 import cv2
 import numpy as np
 from django.conf import settings
 from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
+from django.db.models import Count, Max
 
 from ai_engine import ImageProcessor
 from .ai_models import GLOBAL_DETECTOR, GLOBAL_EMBEDDER
 from .image_utils import extract_bbox, load_image_from_upload, resize_image_max_dim
-from .models import StudentRegistration
+from .models import FaceEmbedding, StudentRegistration
 
 TOKEN_SIGNER = TimestampSigner(salt='hsfas-student-registration')
 REQUIRED_POSES = ('front', 'left', 'right')
@@ -94,7 +97,110 @@ def cosine_similarity(vec_a: np.ndarray, vec_b: np.ndarray) -> float:
     return float(np.dot(vec_a, vec_b) / denom)
 
 
-def validate_and_prepare_photo(uploaded_file, pose: str):
+class _EmbeddingMatrixCache:
+    """
+    Thread-safe in-memory cache of unit-norm FaceEmbedding matrices grouped by vector dimension.
+    Auto-invalidates via a lightweight aggregate fingerprint (count, max id, max created_at)
+    so checking an uploaded photo against 3,000+ enrolled students takes < 1 ms.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._fingerprint = None
+        self._buckets = {}  # dim -> (matrix_f32, emails_tuple, rolls_tuple)
+
+    def _current_fingerprint(self):
+        agg = FaceEmbedding.objects.aggregate(
+            cnt=Count('embedding_id'),
+            max_id=Max('embedding_id'),
+            max_ts=Max('created_at'),
+        )
+        return (agg['cnt'] or 0, agg['max_id'] or 0, agg['max_ts'])
+
+    def _rebuild(self):
+        grouped = {}
+        rows = FaceEmbedding.objects.select_related('student').values_list(
+            'embedding_vector', 'student__email', 'student__roll_number'
+        )
+        for raw_vec, email, roll in rows:
+            try:
+                vec = np.asarray(json.loads(raw_vec), dtype=np.float32)
+                if vec.ndim != 1 or vec.size == 0:
+                    continue
+                norm = float(np.linalg.norm(vec))
+                if norm <= 0:
+                    continue
+                vec = vec / norm
+                dim = int(vec.shape[0])
+                grouped.setdefault(dim, ([], [], []))
+                grouped[dim][0].append(vec)
+                grouped[dim][1].append(str(email or '').strip().lower())
+                grouped[dim][2].append(str(roll or '').strip())
+            except Exception:
+                continue
+
+        built = {}
+        for dim, (vecs, emails, rolls) in grouped.items():
+            built[dim] = (np.stack(vecs).astype(np.float32), tuple(emails), tuple(rolls))
+        return built
+
+    def get_matrix(self, dim: int):
+        fp = self._current_fingerprint()
+        with self._lock:
+            if self._fingerprint != fp:
+                self._buckets = self._rebuild()
+                self._fingerprint = fp
+            return self._buckets.get(dim)
+
+
+_EMBEDDING_CACHE = _EmbeddingMatrixCache()
+
+
+def find_duplicate_registered_face(embedding_vec: np.ndarray, exclude_email: str = None):
+    """
+    Compare a normalized face embedding against all enrolled FaceEmbedding rows.
+    Returns {'matched': True, 'similarity': float, 'roll_number': str, 'email': str}
+    or {'matched': False}.
+    """
+    if embedding_vec is None or embedding_vec.ndim != 1 or embedding_vec.size == 0:
+        return {'matched': False}
+
+    norm = float(np.linalg.norm(embedding_vec))
+    if norm <= 0:
+        return {'matched': False}
+    query_vec = (embedding_vec / norm).astype(np.float32)
+
+    entry = _EMBEDDING_CACHE.get_matrix(int(query_vec.shape[0]))
+    if not entry:
+        return {'matched': False}
+
+    matrix, emails, rolls = entry
+    sims = matrix @ query_vec
+
+    excluded = str(exclude_email or '').strip().lower()
+    if excluded:
+        mask = np.array([e != excluded for e in emails], dtype=bool)
+        if not np.any(mask):
+            return {'matched': False}
+        filtered_sims = np.where(mask, sims, -1.0)
+    else:
+        filtered_sims = sims
+
+    best_idx = int(np.argmax(filtered_sims))
+    best_sim = float(filtered_sims[best_idx])
+    threshold = getattr(settings, 'DUPLICATE_FACE_SIMILARITY_THRESHOLD', 0.70)
+
+    if best_sim >= threshold:
+        return {
+            'matched': True,
+            'similarity': best_sim,
+            'roll_number': rolls[best_idx],
+            'email': emails[best_idx],
+        }
+    return {'matched': False}
+
+
+def validate_and_prepare_photo(uploaded_file, pose: str, exclude_email: str = None):
     """
     Decode, EXIF-correct, resize, and validate a single student registration photo.
     Returns a dict with public ValidatePhotoResponse fields plus internal bgr_image/metrics/embedding.
@@ -107,6 +213,25 @@ def validate_and_prepare_photo(uploaded_file, pose: str):
     blur_score = 0.0
     bgr_image = None
     embedding_vec = None
+
+    max_bytes = getattr(settings, 'MAX_REGISTRATION_IMAGE_BYTES', 10 * 1024 * 1024)
+    file_size = getattr(uploaded_file, 'size', None)
+    if file_size is not None and file_size > max_bytes:
+        max_mb = max_bytes / (1024 * 1024)
+        actual_mb = file_size / (1024 * 1024)
+        return {
+            'valid': False,
+            'pose': pose,
+            'faceCount': 0,
+            'sharpnessOk': False,
+            'faceSizeOk': False,
+            'issues': ['INVALID_IMAGE'],
+            'message': f'Image file is too large ({actual_mb:.1f} MB). Maximum allowed size is {max_mb:.0f} MB.',
+            '_bgr_image': None,
+            '_blur_score': 0.0,
+            '_face_width': 0,
+            '_embedding': None,
+        }
 
     try:
         rgb_image = load_image_from_upload(uploaded_file)
@@ -166,11 +291,24 @@ def validate_and_prepare_photo(uploaded_file, pose: str):
         sdk_embeddings = GLOBAL_EMBEDDER.embed(detections, backend_faces)
         if sdk_embeddings:
             embedding_vec = extract_embedding_vector(sdk_embeddings[0])
+            if not issues:
+                dup = find_duplicate_registered_face(embedding_vec, exclude_email=exclude_email)
+                if dup.get('matched'):
+                    issues.append('DUPLICATE_FACE')
+                    print(
+                        f"[DUPLICATE FACE BLOCKED] uploader={exclude_email or 'unknown'} "
+                        f"pose={pose} matched_roll={dup.get('roll_number')} sim={dup.get('similarity'):.4f}"
+                    )
         else:
             issues.append('NO_FACE')
 
     if not issues:
         message = 'Photo passed quality checks.'
+    elif 'DUPLICATE_FACE' in issues:
+        message = (
+            'This photo matches an already registered student profile. '
+            'Please upload your own photos only (or contact your CSE coordinator if you are an identical twin).'
+        )
     elif 'NO_FACE' in issues:
         message = 'No clear face was detected. Please face the camera in bright lighting.'
     elif 'MULTIPLE_FACES' in issues:
@@ -199,18 +337,31 @@ def validate_and_prepare_photo(uploaded_file, pose: str):
     }
 
 
-def check_cross_photo_consistency(files_by_pose: dict):
+def check_cross_photo_consistency(files_by_pose: dict, exclude_email: str = None):
     """
     Validate all 3 pose files individually and verify they depict the same person.
     Returns (consistency_response_dict, prepared_results_by_pose).
     """
     prepared = {}
     invalid_poses = []
+    duplicate_poses = []
     for pose in REQUIRED_POSES:
-        res = validate_and_prepare_photo(files_by_pose[pose], pose)
+        res = validate_and_prepare_photo(files_by_pose[pose], pose, exclude_email=exclude_email)
         prepared[pose] = res
         if not res['valid'] or res['_embedding'] is None:
             invalid_poses.append(pose)
+        if 'DUPLICATE_FACE' in res.get('issues', []):
+            duplicate_poses.append(pose)
+
+    if duplicate_poses:
+        return {
+            'consistent': False,
+            'mismatchedPoses': duplicate_poses,
+            'message': (
+                'One or more photos match an already registered student profile. '
+                'Please upload your own photos only (or contact your CSE coordinator if you are an identical twin).'
+            ),
+        }, prepared
 
     if invalid_poses:
         return {

@@ -49,6 +49,7 @@ from .models import PasswordResetOTP
 import random
 
 from django.conf import settings
+from django.core.mail import send_mail
 
 import uuid
 import cv2
@@ -245,6 +246,7 @@ from .models import PasswordResetOTP
 import random
 
 from django.conf import settings
+from django.core.mail import send_mail
 
 @api_view(['POST'])
 @parser_classes([MultiPartParser, FormParser])
@@ -914,10 +916,18 @@ def api_admin_analytics(request):
 
 
 
+def _mask_email(email: str) -> str:
+    if '@' not in email:
+        return email
+    local, domain = email.split('@', 1)
+    visible = local[:2] if len(local) > 2 else local[:1]
+    return f"{visible}***@{domain}"
+
+
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def api_request_otp(request):
-    employee_id = request.data.get('employee_id', '')
+    employee_id = str(request.data.get('employee_id', '')).strip()
     try:
         faculty = Faculty.objects.get(employee_id=employee_id)
         user = faculty.user
@@ -925,15 +935,47 @@ def api_request_otp(request):
             return Response({'error': 'No user account linked to this faculty'}, status=status.HTTP_400_BAD_REQUEST)
     except Faculty.DoesNotExist:
         return Response({'error': 'Faculty ID not found'}, status=status.HTTP_404_NOT_FOUND)
-        
-    otp = str(random.randint(100000, 999999))
-    PasswordResetOTP.objects.create(user=user, otp_code=otp)
-    
-    print(f"\n--- OTP REQUEST FOR {faculty.full_name} ({employee_id}) ---")
-    print(f"YOUR OTP CODE IS: {otp}")
-    print(f"----------------------------------------------------------\n")
-    
-    return Response({'message': 'OTP sent successfully. Check server console.'})
+
+    recipient_email = (faculty.email or getattr(user, 'email', '') or '').strip()
+    if not recipient_email:
+        return Response(
+            {'error': 'No email address configured for this faculty account'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    otp = f"{random.randint(0, 999999):06d}"
+    otp_record = PasswordResetOTP.objects.create(user=user, otp_code=otp)
+
+    if settings.DEBUG:
+        print(f"\n--- OTP REQUEST FOR {faculty.full_name} ({employee_id}) ---")
+        print(f"YOUR OTP CODE IS: {otp}")
+        print(f"----------------------------------------------------------\n")
+
+    try:
+        send_mail(
+            subject='HSFAS Faculty Password Reset OTP',
+            message=(
+                f"Hi {faculty.full_name} ({faculty.employee_id}),\n\n"
+                f"Your 6-digit password reset OTP is: {otp}\n\n"
+                "This code expires in 10 minutes. If you did not request a password reset, please ignore this email."
+            ),
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[recipient_email],
+            fail_silently=False,
+        )
+    except Exception as exc:
+        otp_record.delete()
+        print(f"Error: Password reset email delivery failed for {recipient_email}: {exc}")
+        return Response(
+            {'error': 'Failed to send OTP email. Please try again later.'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+    masked_email = _mask_email(recipient_email)
+    return Response({
+        'message': f'OTP sent successfully to {masked_email}.',
+        'email': masked_email,
+    })
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
