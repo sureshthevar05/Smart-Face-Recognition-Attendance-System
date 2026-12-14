@@ -49,7 +49,7 @@ from .models import PasswordResetOTP
 import random
 
 from django.conf import settings
-from django.core.mail import send_mail
+from .email_templates import build_faculty_reset_otp_email, send_hsfas_email
 
 import uuid
 import cv2
@@ -246,7 +246,7 @@ from .models import PasswordResetOTP
 import random
 
 from django.conf import settings
-from django.core.mail import send_mail
+from .email_templates import build_faculty_reset_otp_email, send_hsfas_email
 
 @api_view(['POST'])
 @parser_classes([MultiPartParser, FormParser])
@@ -952,14 +952,15 @@ def api_request_otp(request):
         print(f"----------------------------------------------------------\n")
 
     try:
-        send_mail(
-            subject='HSFAS Faculty Password Reset OTP',
-            message=(
-                f"Hi {faculty.full_name} ({faculty.employee_id}),\n\n"
-                f"Your 6-digit password reset OTP is: {otp}\n\n"
-                "This code expires in 10 minutes. If you did not request a password reset, please ignore this email."
-            ),
-            from_email=settings.DEFAULT_FROM_EMAIL,
+        subject, text_body, html_body = build_faculty_reset_otp_email(
+            faculty.full_name,
+            faculty.employee_id,
+            otp,
+        )
+        send_hsfas_email(
+            subject=subject,
+            text_body=text_body,
+            html_body=html_body,
             recipient_list=[recipient_email],
             fail_silently=False,
         )

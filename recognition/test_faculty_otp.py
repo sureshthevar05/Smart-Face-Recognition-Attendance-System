@@ -36,6 +36,15 @@ class FacultyPasswordResetOTPTests(TestCase):
 
         otp_record = PasswordResetOTP.objects.get(user=self.faculty.user)
         self.assertIn(otp_record.otp_code, sent.body)
+        self.assertEqual(len(sent.alternatives), 1)
+        html_body, mimetype = sent.alternatives[0]
+        self.assertEqual(mimetype, "text/html")
+        self.assertIn("cid:hindustan_logo", html_body)
+        self.assertIn("cid:hsfas_logo", html_body)
+        self.assertEqual(len(sent.related_images), 3)
+        raw_mime = sent.message().as_string()
+        self.assertIn("multipart/related", raw_mime)
+        self.assertIn("Content-ID: <hindustan_logo>", raw_mime)
 
         verify_res = self.client.post(
             reverse("api-verify-otp"),
@@ -52,7 +61,7 @@ class FacultyPasswordResetOTPTests(TestCase):
         self.assertFalse(PasswordResetOTP.objects.filter(user=self.faculty.user).exists())
 
     def test_request_otp_returns_500_and_cleans_up_otp_when_send_fails(self):
-        with patch("recognition.views.send_mail", side_effect=RuntimeError("SMTP down")):
+        with patch("recognition.views.send_hsfas_email", side_effect=RuntimeError("SMTP down")):
             response = self.client.post(
                 reverse("api-request-otp"),
                 {"employee_id": "CSF143"},

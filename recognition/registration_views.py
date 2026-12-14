@@ -6,7 +6,6 @@ import random
 import uuid
 
 from django.conf import settings
-from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Q
 from django.http import FileResponse, Http404
@@ -19,6 +18,12 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from .async_tasks import enqueue_embedding_job
+from .email_templates import (
+    build_approval_email,
+    build_rejection_email,
+    build_student_otp_email,
+    send_hsfas_email,
+)
 from .models import (
     EmailVerificationOTP,
     ExpectedStudent,
@@ -205,13 +210,11 @@ def api_register_request_otp(request):
     print("---------------------------------------------\n")
 
     try:
-        send_mail(
-            subject='HSFAS Student Registration Verification Code',
-            message=(
-                f"Your 6-digit HSFAS verification code is: {otp_code}\n\n"
-                "This code expires in 10 minutes. Do not share it with anyone."
-            ),
-            from_email=settings.DEFAULT_FROM_EMAIL,
+        subject, text_body, html_body = build_student_otp_email(email, otp_code)
+        send_hsfas_email(
+            subject=subject,
+            text_body=text_body,
+            html_body=html_body,
             recipient_list=[email],
             fail_silently=False,
         )
@@ -698,14 +701,17 @@ def api_admin_registration_approve(request, reg_id):
         transaction.on_commit(lambda jid=job.id: enqueue_embedding_job(jid))
 
     try:
-        send_mail(
-            subject='HSFAS Registration Approved',
-            message=(
-                f"Hi {reg.full_name} ({reg.roll_number}),\n\n"
-                "Your student face registration photos have been approved by the review team "
-                "and queued for embedding generation."
-            ),
-            from_email=settings.DEFAULT_FROM_EMAIL,
+        subject, text_body, html_body = build_approval_email(
+            full_name=reg.full_name,
+            roll_number=reg.roll_number,
+            department=reg.department,
+            year=reg.year,
+            section=reg.section,
+        )
+        send_hsfas_email(
+            subject=subject,
+            text_body=text_body,
+            html_body=html_body,
             recipient_list=[reg.email],
             fail_silently=True,
         )
@@ -750,14 +756,16 @@ def api_admin_registration_reject(request, reg_id):
     print("-----------------------------------------------------------\n")
 
     try:
-        send_mail(
-            subject='HSFAS Registration Action Required: Please Retake Photos',
-            message=(
-                f"Hi {reg.full_name} ({reg.roll_number}),\n\n"
-                f"Your registration photos were rejected for the following reason:\n{reason}\n\n"
-                f"Please retake all three photos using this link (no OTP needed):\n{resubmit_link}\n"
-            ),
-            from_email=settings.DEFAULT_FROM_EMAIL,
+        subject, text_body, html_body = build_rejection_email(
+            full_name=reg.full_name,
+            roll_number=reg.roll_number,
+            reason=reason,
+            resubmit_link=resubmit_link,
+        )
+        send_hsfas_email(
+            subject=subject,
+            text_body=text_body,
+            html_body=html_body,
             recipient_list=[reg.email],
             fail_silently=True,
         )
