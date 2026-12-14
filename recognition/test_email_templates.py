@@ -55,6 +55,8 @@ class EmailTemplatesTests(TestCase):
             self.assertEqual(len(msg.related_images), 3)
             raw_mime = msg.message().as_string()
             self.assertIn("multipart/related", raw_mime)
+            self.assertIn("Content-Disposition: inline", raw_mime)
+            self.assertNotIn("Content-Disposition: attachment", raw_mime)
             self.assertIn("Content-ID: <hindustan_logo>", raw_mime)
             self.assertIn("Content-ID: <hindustan_40_badge>", raw_mime)
             self.assertIn("Content-ID: <hsfas_logo>", raw_mime)

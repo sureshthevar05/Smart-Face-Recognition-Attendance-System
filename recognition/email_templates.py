@@ -53,32 +53,27 @@ def _render_email_shell(
     <tr>
       <td align="center">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;width:100%;background-color:#FFFFFF;border:1px solid #CBD5E1;border-radius:14px;overflow:hidden;">
-          <!-- Top Royal Blue Accent Stripe -->
+          <!-- Navy Blue University Header -->
           <tr>
-            <td style="height:4px;background-color:#2563EB;font-size:0;line-height:0;">&nbsp;</td>
-          </tr>
-
-          <!-- White University Letterhead Header -->
-          <tr>
-            <td style="padding:18px 24px 14px 24px;border-bottom:1px solid #E2E8F0;background-color:#FFFFFF;">
+            <td style="padding:18px 24px;background-color:#0B1E4D;border-bottom:3px solid #2563EB;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                 <tr>
                   <td align="left" valign="middle">
                     <table role="presentation" cellspacing="0" cellpadding="0" border="0">
                       <tr>
-                        <td valign="middle" style="padding-right:8px;">
-                          <img src="{escape(hits_logo_src)}" alt="Hindustan Institute of Technology &amp; Science" height="36" style="display:block;height:36px;width:auto;border:0;" />
+                        <td valign="middle" style="padding-right:10px;">
+                          <img src="{escape(hits_logo_src)}" alt="Hindustan Institute of Technology &amp; Science" height="38" style="display:block;height:38px;width:auto;border:0;" />
                         </td>
                         <td valign="middle">
-                          <img src="{escape(badge40_src)}" alt="40 Years of Excellence" height="36" style="display:block;height:36px;width:auto;border:0;" />
+                          <img src="{escape(badge40_src)}" alt="40 Years of Excellence" height="38" style="display:block;height:38px;width:auto;border:0;" />
                         </td>
                       </tr>
                     </table>
                   </td>
                   <td align="right" valign="middle">
-                    <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="background-color:#0B1E4D;border-radius:10px;">
+                    <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="background-color:#132A63;border:1px solid #26438A;border-radius:10px;">
                       <tr>
-                        <td valign="middle" style="padding:6px 10px 6px 10px;">
+                        <td valign="middle" style="padding:6px 12px;">
                           <table role="presentation" cellspacing="0" cellpadding="0" border="0">
                             <tr>
                               <td valign="middle" style="padding-right:7px;">
@@ -369,13 +364,13 @@ class InlineLogoEmailMessage(EmailMultiAlternatives):
             return msg
         html_part = msg.get_body(preferencelist=('html',))
         if html_part is not None:
-            for cid, filename, data in self.related_images:
+            for cid, _filename, data in self.related_images:
                 html_part.add_related(
                     data,
                     maintype='image',
                     subtype='png',
                     cid=f'<{cid}>',
-                    filename=filename,
+                    disposition='inline',
                 )
         return msg
 

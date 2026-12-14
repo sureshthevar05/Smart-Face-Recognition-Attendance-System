@@ -44,6 +44,8 @@ class FacultyPasswordResetOTPTests(TestCase):
         self.assertEqual(len(sent.related_images), 3)
         raw_mime = sent.message().as_string()
         self.assertIn("multipart/related", raw_mime)
+        self.assertIn("Content-Disposition: inline", raw_mime)
+        self.assertNotIn("Content-Disposition: attachment", raw_mime)
         self.assertIn("Content-ID: <hindustan_logo>", raw_mime)
 
         verify_res = self.client.post(
